@@ -1,0 +1,28 @@
+[package]
+name = "hermes-terminal"
+version = "0.1.0"
+description = "Windows terminal for WSL, Hermes, and Docker containers"
+authors = ["Hermes Terminal"]
+edition = "2021"
+
+[lib]
+name = "hermes_terminal_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+portable-pty = "0.9"
+base64 = "0.22"
+wait-timeout = "0.2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

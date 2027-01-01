@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Hermes Terminal",
+  "version": "0.1.0",
+  "identifier": "com.hermes.terminal",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Hermes Terminal",
+        "width": 1120,
+        "height": 720,
+        "minWidth": 560,
+        "minHeight": 320,
+        "center": true,
+        "resizable": true,
+        "decorations": false,
+        "shadow": true,
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false,
+        "backgroundColor": "#0b0b0b"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "Windows terminal for WSL, Hermes, and Docker containers",
+    "longDescription": "Hermes Terminal replaces the everyday WSL window: Hermes, Bash, and Docker container tabs, with WSL as the engine, xterm.js for rendering, and ConPTY processes.",
+    "category": "DeveloperTool"
+  }
+}
