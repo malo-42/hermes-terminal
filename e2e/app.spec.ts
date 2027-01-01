@@ -569,3 +569,70 @@ test("reference screenshots", async ({ page }) => {
   await expect(page.locator("#modal-root")).toHaveClass(/open/);
   await page.screenshot({ path: "test-results/screenshots/ui-quit.png" });
 });
+
+test("wheel scrolling stays put when scrolling up and re-attaches to the bottom while output streams", async ({ page }) => {
+  await gotoEmptyApp(page);
+  const id = await openBashAndWait(page);
+  const viewport = page.locator(".terminal-pane.active .xterm-viewport");
+  const metrics = () =>
+    viewport.evaluate((el) => ({
+      top: el.scrollTop,
+      max: el.scrollHeight - el.clientHeight,
+    }));
+
+  // Fill the scrollback so the viewport has somewhere to scroll.
+  const fill = Array.from({ length: 120 }, (_, i) => `fill ${i}\r\n`).join("");
+  await emitOutput(page, id, fill);
+  await expect.poll(async () => (await metrics()).max).toBeGreaterThan(400);
+
+  await page.mouse.move(550, 400);
+
+  // Keep printing lines, like a response being streamed into the tab.
+  await page.evaluate((sessionId) => {
+    const api = (window as unknown as {
+      __E2E__: { emitOutput: (sessionId: string, value: string) => Promise<void> };
+    }).__E2E__;
+    let n = 0;
+    (window as unknown as { __streamTimer: number }).__streamTimer = window.setInterval(() => {
+      n += 1;
+      void api.emitOutput(sessionId, `stream ${n} ${"word ".repeat(12)}\r\n`);
+    }, 30);
+  }, id);
+
+  // Let a few lines stream in so the tab is actively following at the bottom.
+  await page.waitForTimeout(300);
+  const following = await metrics();
+  expect(following.max - following.top).toBeLessThan(2);
+
+  // Scrolling up during the stream sticks: output must not snap the view back.
+  await page.mouse.wheel(0, -400);
+  await expect.poll(async () => {
+    const { top, max } = await metrics();
+    return top < max;
+  }).toBe(true);
+  const up = await metrics();
+  await page.waitForTimeout(250);
+  const upLater = await metrics();
+  expect(upLater.top).toBe(up.top);
+  expect(upLater.max).toBeGreaterThanOrEqual(up.max);
+
+  // Wheeling down reaches the bottom even while lines keep arriving, then follows.
+  let atBottom = false;
+  for (let i = 0; i < 30; i++) {
+    await page.mouse.wheel(0, 400);
+    await page.waitForTimeout(50);
+    const { top, max } = await metrics();
+    if (max - top < 2) {
+      atBottom = true;
+      break;
+    }
+  }
+  expect(atBottom).toBe(true);
+  const bottom1 = await metrics();
+  await page.waitForTimeout(300);
+  const bottom2 = await metrics();
+  expect(bottom2.max).toBeGreaterThan(bottom1.max);
+  expect(bottom2.max - bottom2.top).toBeLessThan(2);
+
+  await page.evaluate(() => clearInterval((window as unknown as { __streamTimer: number }).__streamTimer));
+});

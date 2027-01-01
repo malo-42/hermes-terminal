@@ -78,9 +78,9 @@ Hermes exits. Both tab logos are bundled in the repo: `src/assets/logo-hermes.pn
 ## Tests
 
 ```bash
-npm test                     # 23 unit tests
+npm test                     # 28 unit tests
 npx playwright install chromium
-npx playwright test          # 12 E2E tests in Chromium with mocked Tauri IPC
+npx playwright test          # 13 E2E tests in Chromium with mocked Tauri IPC
 ```
 
 ## Status

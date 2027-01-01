@@ -9,6 +9,7 @@ import { decodeBase64, normalizePaste } from "./lib/base64";
 import { resolveShortcut } from "./lib/shortcuts";
 import { neighborIndexAfterClose, reorderTabs } from "./lib/tabOrder";
 import { defaultTabTitle, MAX_TAB_TITLE_LENGTH, sanitizeTabTitle } from "./lib/tabTitle";
+import { wheelLines } from "./lib/wheelScroll";
 import hermesLogoUrl from "./assets/logo-hermes.png";
 import bashLogoUrl from "./assets/logo-bash.png";
 
@@ -177,6 +178,46 @@ function createTab(id: string, kind: SessionKind, container: string | null, titl
 
   const fit = new FitAddon();
   term.loadAddon(fit);
+
+  // Wheel scrolling is owned here instead of by xterm.js' built-in handler.
+  // With the built-in handler, output that arrives while the user wheels makes
+  // xterm rewrite scrollTop every frame: the "ignore next scroll event" flag
+  // then swallows the user's wheel, and scrolling back down only resumes
+  // auto-follow when the viewport lands exactly on a bottom that keeps moving
+  // while a response streams. Driving scrollLines()/scrollToBottom() directly
+  // keeps both directions responsive and re-attaches to the bottom at once.
+  let wheelPartial = 0;
+  term.attachCustomWheelEventHandler((event) => {
+    if (event.deltaY === 0 || event.shiftKey) return true;
+    if (term.buffer.active.type !== "normal") return true;
+    const screen = mount.querySelector<HTMLElement>(".xterm-screen");
+    const rowHeight = screen && term.rows > 0 ? screen.clientHeight / term.rows : 0;
+    if (rowHeight <= 0) return true;
+    const multiplier = event.altKey ? (term.options.fastScrollSensitivity ?? 5) : 1;
+    const sensitivity = (term.options.scrollSensitivity ?? 1) * multiplier;
+    const { lines, partial } = wheelLines(
+      event.deltaY,
+      event.deltaMode,
+      rowHeight,
+      term.rows,
+      wheelPartial,
+      sensitivity,
+    );
+    wheelPartial = partial;
+    event.preventDefault();
+    if (lines === 0) return false;
+    if (lines > 0) {
+      const remaining = term.buffer.active.baseY - term.buffer.active.viewportY;
+      if (lines >= remaining) {
+        term.scrollToBottom();
+      } else {
+        term.scrollLines(lines);
+      }
+    } else {
+      term.scrollLines(lines);
+    }
+    return false;
+  });
 
   const tab: Tab = {
     id,
