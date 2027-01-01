@@ -39,10 +39,6 @@ export const backend = {
     return invoke<"hermes" | "bash" | null>("get_session_activity", { id });
   },
 
-  readBrandLogo(): Promise<string | null> {
-    return invoke<string | null>("read_brand_logo");
-  },
-
   onOutput(callback: (event: OutputEvent) => void): Promise<UnlistenFn> {
     return listen<OutputEvent>("terminal:output", (event) => callback(event.payload));
   },

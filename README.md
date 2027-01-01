@@ -71,8 +71,9 @@ picker when several are running.
 
 Digits are read from physical key codes, so shortcuts work on AZERTY. Tabs:
 drag to reorder, double-click to rename, middle-click to close. Typing `hermes`
-in a Bash tab switches its title and logo to Hermes and back when Hermes exits
-(logo read from `%USERPROFILE%\Downloads\hermes.png`, optional).
+in a Bash tab switches its title and logo to Hermes, and back to Bash when
+Hermes exits. Both tab logos are bundled in the repo: `src/assets/logo-hermes.png`
+(Hermes mascot) and `src/assets/logo-bash.png` (the app icon).
 
 ## Tests
 

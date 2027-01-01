@@ -9,6 +9,8 @@ import { decodeBase64, normalizePaste } from "./lib/base64";
 import { resolveShortcut } from "./lib/shortcuts";
 import { neighborIndexAfterClose, reorderTabs } from "./lib/tabOrder";
 import { defaultTabTitle, MAX_TAB_TITLE_LENGTH, sanitizeTabTitle } from "./lib/tabTitle";
+import hermesLogoUrl from "./assets/logo-hermes.png";
+import bashLogoUrl from "./assets/logo-bash.png";
 
 interface Tab {
   id: string;
@@ -68,7 +70,6 @@ let dropTarget: { id: string; after: boolean } | null = null;
 let dragCandidate: { pointerId: number; startX: number; startY: number } | null = null;
 let fitFrame = 0;
 let maximizeCheck = 0;
-let brandLogoUrl: string | null = null;
 let activityTimer = 0;
 let activityPollInFlight = false;
 
@@ -77,6 +78,13 @@ const HERMES_START_GRACE_MS = 1800;
 
 function isSessionKind(value: string | undefined): value is SessionKind {
   return value === "hermes" || value === "bash" || value === "container";
+}
+
+/** Logos are bundled with the app: Hermes mascot for Hermes, app icon for Bash. */
+function logoForActivity(activity: SessionKind): string | null {
+  if (activity === "hermes") return hermesLogoUrl;
+  if (activity === "bash") return bashLogoUrl;
+  return null;
 }
 
 function displayError(error: unknown): string {
@@ -512,10 +520,11 @@ function renderTabs(): void {
       input.addEventListener("dblclick", (event) => event.stopPropagation());
       tabEl.append(input);
     } else {
-      if (tab.activity === "hermes" && brandLogoUrl) {
+      const logoSrc = logoForActivity(tab.activity);
+      if (logoSrc) {
         const logoEl = document.createElement("img");
         logoEl.className = "tab-logo";
-        logoEl.src = brandLogoUrl;
+        logoEl.src = logoSrc;
         logoEl.alt = "";
         logoEl.draggable = false;
         tabEl.append(logoEl);
@@ -953,15 +962,6 @@ async function pollActivities(): Promise<void> {
   }
 }
 
-async function loadBrandLogo(): Promise<void> {
-  try {
-    const base64 = await backend.readBrandLogo();
-    if (base64) brandLogoUrl = `data:image/png;base64,${base64}`;
-  } catch (error) {
-    console.warn("Hermes logo unavailable", error);
-  }
-}
-
 /* -------------------------------------------------------------------------- */
 /* Keyboard shortcuts                                                         */
 /* -------------------------------------------------------------------------- */
@@ -1240,7 +1240,6 @@ async function init(): Promise<void> {
       void updateMaximizeState();
       scheduleFit();
     }),
-    loadBrandLogo(),
   ]);
 
   await updateMaximizeState();

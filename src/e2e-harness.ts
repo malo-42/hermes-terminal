@@ -21,7 +21,6 @@ interface HarnessState {
   closed: string[];
   closeAllCalls: number;
   foregroundBySession: Record<string, "hermes" | "bash" | "other" | null>;
-  brandLogoBase64: string | null;
 }
 
 function delay(ms: number): Promise<void> {
@@ -72,8 +71,6 @@ export function installE2eHarness(): void {
     closed: [],
     closeAllCalls: 0,
     foregroundBySession: {},
-    brandLogoBase64:
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg==",
   };
 
   mockIPC(
@@ -118,9 +115,6 @@ export function installE2eHarness(): void {
           const activity = state.foregroundBySession[id] ?? null;
           return activity === "other" ? null : activity;
         }
-
-        case "read_brand_logo":
-          return state.brandLogoBase64;
 
         case "create_session": {
           const request = payload.request as CreateSessionRequest;

@@ -21,7 +21,6 @@ export interface HarnessState {
   closed: string[];
   closeAllCalls: number;
   foregroundBySession: Record<string, "hermes" | "bash" | "other" | null>;
-  brandLogoBase64: string | null;
 }
 
 export interface KeyInit {

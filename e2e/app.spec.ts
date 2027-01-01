@@ -18,7 +18,8 @@ test("on launch, a Bash tab opens automatically; closing with no session asks fo
 
   await expectTitles(page, ["Bash"]);
   await expect(page.locator(".terminal-pane.active .terminal-loading")).toBeHidden();
-  await expect(page.locator(".tab-logo")).toHaveCount(0);
+  await expect(page.locator(".tab-logo")).toHaveCount(1);
+  await expect(page.locator(".tab-logo")).toHaveAttribute("src", /logo-bash/);
   await expect(page.locator("#launcher-menu")).toBeHidden();
   await expect(page.locator("#modal-root")).not.toHaveClass(/open/);
 
@@ -502,16 +503,15 @@ test("tab title and logo follow the foreground program, Bash <-> Hermes", async 
   const id = await openBashAndWait(page);
 
   await expectTitles(page, ["Bash"]);
-  await expect(page.locator("#tabs .tab .tab-logo")).toHaveCount(0);
+  const logo = page.locator("#tabs .tab .tab-logo");
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-bash/);
 
-  // Typing `hermes` in Bash turns the tab into Hermes, with the logo.
+  // Typing `hermes` in Bash turns the tab into Hermes, with the Hermes logo.
   await patchState(page, { foregroundBySession: { [id]: "hermes" } });
   await expectTitles(page, ["Hermes"]);
-  await expect(page.locator("#tabs .tab .tab-logo")).toHaveCount(1);
-  await expect(page.locator("#tabs .tab .tab-logo")).toHaveAttribute(
-    "src",
-    /^data:image\/png;base64,/,
-  );
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-hermes/);
 
   // A manual rename survives activity changes; the logo still follows.
   await page.locator("#tabs .tab.active").dblclick();
@@ -520,10 +520,12 @@ test("tab title and logo follow the foreground program, Bash <-> Hermes", async 
   await input.fill("My Hermes");
   await page.keyboard.press("Enter");
   await expectTitles(page, ["My Hermes"]);
-  await expect(page.locator("#tabs .tab .tab-logo")).toHaveCount(1);
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-hermes/);
 
   await patchState(page, { foregroundBySession: { [id]: "bash" } });
-  await expect(page.locator("#tabs .tab .tab-logo")).toHaveCount(0);
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-bash/);
   await expectTitles(page, ["My Hermes"]);
 
   // Clearing the custom title resumes automatic titles for the current activity.
@@ -536,10 +538,12 @@ test("tab title and logo follow the foreground program, Bash <-> Hermes", async 
   // Leaving Hermes back to Bash and starting Hermes again both update the tab.
   await patchState(page, { foregroundBySession: { [id]: "hermes" } });
   await expectTitles(page, ["Hermes"]);
-  await expect(page.locator("#tabs .tab .tab-logo")).toHaveCount(1);
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-hermes/);
   await patchState(page, { foregroundBySession: { [id]: "bash" } });
   await expectTitles(page, ["Bash"]);
-  await expect(page.locator("#tabs .tab .tab-logo")).toHaveCount(0);
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-bash/);
 });
 
 test("reference screenshots", async ({ page }) => {
