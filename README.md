@@ -53,6 +53,27 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-test-run.ps1
 Outputs: `src-tauri\target\release\hermes-terminal.exe` and the installer in
 `src-tauri\target\release\bundle\nsis\`.
 
+## Update
+
+Install the WSL command once, from the repo:
+
+```bash
+bash scripts/install-cli.sh
+```
+
+Then, from any Bash tab in the app (or any WSL shell):
+
+```bash
+hermes-terminal update     # sync the clone from the sandbox, push, reinstall and restart
+hermes-terminal restart
+hermes-terminal path
+```
+
+`update` pulls from the sandbox workspace when it exists, copies
+`release-windows/hermes-terminal.exe`, pushes `main` to GitHub, then replaces the
+installed executable (`%LOCALAPPDATA%\Programs\Hermes Terminal`) and relaunches
+the app. The app closes and restarts, so other tabs are closed.
+
 ## Usage
 
 A Bash tab opens on launch. `+` opens another terminal (Bash) tab directly; the
