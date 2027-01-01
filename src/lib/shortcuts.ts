@@ -3,7 +3,6 @@ import { MENU_KINDS } from "../types";
 
 export type ShortcutAction =
   | { type: "launch"; kind: SessionKind }
-  | { type: "toggle-menu" }
   | { type: "close-menu" }
   | { type: "close-tab" }
   | { type: "next-tab" }
@@ -71,7 +70,8 @@ export function resolveShortcut(event: KeyEventLike, context: ShortcutContext): 
     }
     // Letters are matched on the produced character so the key labelled W on
     // an AZERTY keyboard closes the tab, not the physical QWERTY W position.
-    if (lowerKey === "t") return { type: "toggle-menu" };
+    // Ctrl+Shift+T opens a default terminal (Bash), like the "+" button.
+    if (lowerKey === "t") return { type: "launch", kind: "bash" };
     if (lowerKey === "w") return { type: "close-tab" };
   }
 

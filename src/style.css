@@ -227,7 +227,8 @@ button {
   -webkit-user-select: text;
 }
 
-#new-tab {
+#new-tab,
+#launcher-toggle {
   flex: 0 0 32px;
   align-self: center;
   width: 32px;
@@ -242,17 +243,28 @@ button {
   color: var(--accent);
 }
 
-#new-tab:hover,
-#new-tab[aria-expanded="true"] {
-  background: #1b1b1b;
+#launcher-toggle {
+  flex-basis: 26px;
+  width: 26px;
+  color: var(--muted);
 }
 
-#new-tab:focus-visible {
+#new-tab:hover,
+#new-tab[aria-expanded="true"],
+#launcher-toggle:hover,
+#launcher-toggle[aria-expanded="true"] {
+  background: #1b1b1b;
+  color: var(--accent);
+}
+
+#new-tab:focus-visible,
+#launcher-toggle:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: -2px;
 }
 
-#new-tab svg {
+#new-tab svg,
+#launcher-toggle svg {
   width: 14px;
   height: 14px;
   fill: none;

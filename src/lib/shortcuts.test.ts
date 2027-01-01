@@ -65,9 +65,10 @@ describe("resolveShortcut", () => {
     expect(resolveShortcut(key({ code: "Digit1", key: "&", ctrlKey: true }), menu)).toBeNull();
   });
 
-  it("maps Ctrl+Shift+T and Ctrl+Shift+W by produced letter (AZERTY labels)", () => {
+  it("maps Ctrl+Shift+T to a new Bash terminal and Ctrl+Shift+W by produced letter (AZERTY labels)", () => {
     expect(resolveShortcut(key({ code: "KeyT", key: "T", ctrlKey: true, shiftKey: true }), closed)).toEqual({
-      type: "toggle-menu",
+      type: "launch",
+      kind: "bash",
     });
     // AZERTY: the key labelled W is at the physical KeyZ position.
     expect(resolveShortcut(key({ code: "KeyZ", key: "W", ctrlKey: true, shiftKey: true }), closed)).toEqual({

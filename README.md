@@ -55,14 +55,16 @@ Outputs: `src-tauri\target\release\hermes-terminal.exe` and the installer in
 
 ## Usage
 
-A Bash tab opens on launch. The `+` button opens the Hermes / Bash / Container
-menu. A container tab opens the only running `hermes-*` container, or shows a
-picker when several are running.
+A Bash tab opens on launch. `+` opens another terminal (Bash) tab directly; the
+three-bar button next to it opens the tab-type menu (Hermes / Bash / Container).
+While the menu is open, `1`/`2`/`3` pick an entry and `Esc` closes it. A
+container tab opens the only running `hermes-*` container, or shows a picker
+when several are running.
 
 | Shortcut | Action |
 |---|---|
 | `Ctrl+Shift+1/2/3` | New Hermes / Bash / Container tab |
-| `Ctrl+Shift+T` then `1/2/3` | Open the menu, then pick |
+| `Ctrl+Shift+T` | New terminal tab (Bash), like `+` |
 | `Ctrl+Shift+W` | Close the active tab (asks confirmation) |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+1..9` | Go to tab n |

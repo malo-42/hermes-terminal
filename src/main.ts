@@ -51,6 +51,7 @@ function mustElement<T extends HTMLElement>(id: string): T {
 const titlebar = mustElement<HTMLElement>("titlebar");
 const tabsEl = mustElement<HTMLDivElement>("tabs");
 const newTabButton = mustElement<HTMLButtonElement>("new-tab");
+const launcherToggle = mustElement<HTMLButtonElement>("launcher-toggle");
 const btnMinimize = mustElement<HTMLButtonElement>("btn-minimize");
 const btnMaximize = mustElement<HTMLButtonElement>("btn-maximize");
 const btnClose = mustElement<HTMLButtonElement>("btn-close");
@@ -624,7 +625,7 @@ function renderTabs(): void {
 /* -------------------------------------------------------------------------- */
 
 function positionMenu(): void {
-  const anchor = newTabButton.getBoundingClientRect();
+  const anchor = launcherToggle.getBoundingClientRect();
   const width = launcherMenu.offsetWidth || 252;
   const height = launcherMenu.offsetHeight || 120;
   const maxLeft = Math.max(8, window.innerWidth - width - 8);
@@ -641,14 +642,14 @@ function closeMenu(): void {
   if (!menuOpen) return;
   menuOpen = false;
   launcherMenu.hidden = true;
-  newTabButton.setAttribute("aria-expanded", "false");
+  launcherToggle.setAttribute("aria-expanded", "false");
 }
 
 function openMenu(): void {
   if (modalState || menuOpen) return;
   menuOpen = true;
   launcherMenu.hidden = false;
-  newTabButton.setAttribute("aria-expanded", "true");
+  launcherToggle.setAttribute("aria-expanded", "true");
   positionMenu();
 }
 
@@ -1079,23 +1080,17 @@ function handleGlobalKeyDown(event: KeyboardEvent): void {
   if (
     event.repeat &&
     (action.type === "launch" ||
-      action.type === "toggle-menu" ||
       action.type === "close-tab" ||
       action.type === "paste")
   ) {
     return;
   }
 
-  if (menuOpen && action.type !== "toggle-menu") {
-    closeMenu();
-  }
+  if (menuOpen) closeMenu();
 
   switch (action.type) {
     case "close-menu":
       closeMenu();
-      break;
-    case "toggle-menu":
-      toggleMenu();
       break;
     case "launch":
       launchKind(action.kind);
@@ -1199,7 +1194,7 @@ function onGlobalPointerDown(event: PointerEvent): void {
   const target = event.target;
   if (
     target instanceof Element &&
-    (target.closest("#launcher-menu") || target.closest("#new-tab"))
+    (target.closest("#launcher-menu") || target.closest("#launcher-toggle"))
   ) {
     return;
   }
@@ -1221,7 +1216,14 @@ function onWindowBlur(): void {
 /* -------------------------------------------------------------------------- */
 
 function bindStaticUi(): void {
+  // "+" opens a default terminal (Bash) directly; the three-bar button opens
+  // the menu to pick Hermes, Bash or Container.
   newTabButton.addEventListener("click", () => {
+    if (modalState) return;
+    launchKind("bash");
+  });
+
+  launcherToggle.addEventListener("click", () => {
     if (modalState) return;
     toggleMenu();
   });

@@ -26,6 +26,7 @@ test("on launch, a Bash tab opens automatically; closing with no session asks fo
   const styles = await page.evaluate(() => {
     const body = getComputedStyle(document.body);
     const plus = getComputedStyle(document.querySelector("#new-tab")!);
+    const toggle = getComputedStyle(document.querySelector("#launcher-toggle")!);
     const tab = getComputedStyle(document.querySelector("#tabs .tab")!);
     const titlebar = document.querySelector("#titlebar")!.getBoundingClientRect();
     return {
@@ -36,6 +37,9 @@ test("on launch, a Bash tab opens automatically; closing with no session asks fo
       tabFontSize: tab.fontSize,
       accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
       plusColor: plus.color,
+      plusWidth: plus.width,
+      toggleColor: toggle.color,
+      toggleWidth: toggle.width,
       titlebarHeight: titlebar.height,
       scrollHeight: document.documentElement.scrollHeight,
       innerHeight: window.innerHeight,
@@ -50,6 +54,9 @@ test("on launch, a Bash tab opens automatically; closing with no session asks fo
   expect(styles.tabFontSize).toBe("14px");
   expect(styles.accent.toLowerCase()).toBe("#ffaf00");
   expect(styles.plusColor).toBe("rgb(255, 175, 0)");
+  expect(styles.plusWidth).toBe("32px");
+  expect(styles.toggleColor).toBe("rgb(154, 154, 154)");
+  expect(styles.toggleWidth).toBe("26px");
   expect(styles.titlebarHeight).toBe(40);
   expect(styles.scrollHeight).toBe(styles.innerHeight);
 
@@ -70,31 +77,33 @@ test("on launch, a Bash tab opens automatically; closing with no session asks fo
   await expect(page.locator("#modal-root")).not.toHaveClass(/open/);
 });
 
-test("+ menu: entries and shortcuts, then Ctrl+Shift+T and physical AZERTY digits", async ({ page }) => {
+test("hamburger menu, + button and shortcuts: entries, physical AZERTY digits, direct terminals", async ({ page }) => {
   await gotoEmptyApp(page);
-
-  await page.locator("#new-tab").click();
   const menu = page.locator("#launcher-menu");
+  const toggle = page.locator("#launcher-toggle");
+
+  // The three-bar dropdown opens the tab-type menu.
+  await toggle.click();
   await expect(menu).toBeVisible();
-  await expect(page.locator("#new-tab")).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
   const labels = await page.locator(".menu-item .menu-label").allInnerTexts();
   const shortcuts = await page.locator(".menu-item .menu-shortcut").allInnerTexts();
   expect(labels).toEqual(["Hermes", "Bash", "Container"]);
   expect(shortcuts).toEqual(["Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3"]);
 
-  const plusBox = await page.locator("#new-tab").boundingBox();
+  const toggleBox = await toggle.boundingBox();
   const menuBox = await menu.boundingBox();
-  expect(plusBox).not.toBeNull();
+  expect(toggleBox).not.toBeNull();
   expect(menuBox).not.toBeNull();
-  expect(menuBox!.y).toBeGreaterThanOrEqual(plusBox!.y + plusBox!.height);
+  expect(menuBox!.y).toBeGreaterThanOrEqual(toggleBox!.y + toggleBox!.height);
 
   await pressKey(page, { key: "Escape", code: "Escape" });
   await expect(menu).toBeHidden();
 
-  // Ctrl+Shift+T opens the menu, then the physical Digit2 key (labelled "é"
-  // unshifted on AZERTY) must start Bash.
-  await pressKey(page, { key: "T", code: "KeyT", ctrlKey: true, shiftKey: true });
+  // Re-open, then the physical Digit2 key (labelled "é" unshifted on AZERTY)
+  // must start Bash.
+  await toggle.click();
   await expect(menu).toBeVisible();
   await pressKey(page, { key: "é", code: "Digit2" });
 
@@ -110,12 +119,26 @@ test("+ menu: entries and shortcuts, then Ctrl+Shift+T and physical AZERTY digit
   expect(state.created[0]!.rows).toBeGreaterThan(10);
 
   // Opening the menu again and clicking an entry also works.
-  await pressKey(page, { key: "T", code: "KeyT", ctrlKey: true, shiftKey: true });
+  await toggle.click();
   await page.locator('.menu-item[data-kind="hermes"]').click();
   await expectTitles(page, ["Bash", "Hermes"]);
   await expect(page.locator("#tabs .tab.active")).toContainText("Hermes");
   state = await getState(page);
   expect(state.created.at(-1)).toMatchObject({ kind: "hermes", container: null });
+
+  // "+" opens a default terminal directly, without showing the menu.
+  await page.locator("#new-tab").click();
+  await expect(menu).toBeHidden();
+  await expectTitles(page, ["Bash", "Hermes", "Bash"]);
+  state = await getState(page);
+  expect(state.created.at(-1)).toMatchObject({ kind: "bash", container: null });
+
+  // Ctrl+Shift+T does the same as "+".
+  await pressKey(page, { key: "T", code: "KeyT", ctrlKey: true, shiftKey: true });
+  await expect(menu).toBeHidden();
+  await expectTitles(page, ["Bash", "Hermes", "Bash", "Bash"]);
+  state = await getState(page);
+  expect(state.created.at(-1)).toMatchObject({ kind: "bash", container: null });
 });
 
 test("direct shortcuts Ctrl+Shift+1/2/3 and tab switching", async ({ page }) => {
@@ -552,7 +575,7 @@ test("reference screenshots", async ({ page }) => {
   await expect(page.locator(".terminal-pane.active .terminal-loading")).toBeHidden();
   await page.screenshot({ path: "test-results/screenshots/ui-start.png" });
 
-  await page.locator("#new-tab").click();
+  await page.locator("#launcher-toggle").click();
   await page.screenshot({ path: "test-results/screenshots/ui-menu.png" });
   await page.keyboard.press("Escape");
 
@@ -561,8 +584,8 @@ test("reference screenshots", async ({ page }) => {
   await patchState(page, { containers: ["hermes-web-1", "hermes-api-1"] });
   await ctrlShift(page, "Digit3", "3");
   await page.locator(".modal-list-item").first().click();
-  // Re-open the launcher so the screenshot shows tabs plus the "+" menu.
-  await page.locator("#new-tab").click();
+  // Re-open the launcher so the screenshot shows tabs plus the dropdown menu.
+  await page.locator("#launcher-toggle").click();
   await page.screenshot({ path: "test-results/screenshots/ui-tabs.png" });
   await page.keyboard.press("Escape");
   await page.locator("#btn-close").click();
