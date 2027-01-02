@@ -1,7 +1,13 @@
 mod cleanup;
+mod config;
+mod conversations;
 mod environment;
+mod notes;
 mod sessions;
 
+use config::AppConfig;
+use conversations::Conversation;
+use notes::NoteInfo;
 use sessions::{CreateSessionRequest, SessionManager};
 use tauri::{AppHandle, Manager, RunEvent, State};
 
@@ -63,6 +69,48 @@ async fn get_session_activity(app: AppHandle, id: String) -> Result<Option<Strin
         .map_err(|error| format!("Internal error: {error}"))?
 }
 
+#[tauri::command]
+async fn load_config() -> Result<AppConfig, String> {
+    tauri::async_runtime::spawn_blocking(config::load_config)
+        .await
+        .map_err(|error| format!("Internal error: {error}"))?
+}
+
+#[tauri::command]
+async fn sync_reasoning(enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || config::sync_reasoning(enabled))
+        .await
+        .map_err(|error| format!("Internal error: {error}"))?
+}
+
+#[tauri::command]
+async fn list_notes() -> Result<Vec<NoteInfo>, String> {
+    tauri::async_runtime::spawn_blocking(notes::list_notes)
+        .await
+        .map_err(|error| format!("Internal error: {error}"))?
+}
+
+#[tauri::command]
+async fn create_note(title: String) -> Result<NoteInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || notes::create_note(&title))
+        .await
+        .map_err(|error| format!("Internal error: {error}"))?
+}
+
+#[tauri::command]
+async fn read_note(name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || notes::read_note(&name))
+        .await
+        .map_err(|error| format!("Internal error: {error}"))?
+}
+
+#[tauri::command]
+async fn list_conversations(limit: u16) -> Result<Vec<Conversation>, String> {
+    tauri::async_runtime::spawn_blocking(move || conversations::list_conversations(limit))
+        .await
+        .map_err(|error| format!("Internal error: {error}"))?
+}
+
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -74,7 +122,13 @@ pub fn run() {
             close_session,
             close_all_sessions,
             list_containers,
-            get_session_activity
+            get_session_activity,
+            load_config,
+            sync_reasoning,
+            list_notes,
+            create_note,
+            read_note,
+            list_conversations
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Hermes Terminal");

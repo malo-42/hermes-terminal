@@ -2,7 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow, type CloseRequestedEvent } from "@tauri-apps/api/window";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import type { CreateSessionRequest, ExitEvent, OutputEvent, SessionActivity } from "./types";
+import type {
+  AppConfig,
+  Conversation,
+  CreateSessionRequest,
+  ExitEvent,
+  NoteInfo,
+  OutputEvent,
+  SessionActivity,
+} from "./types";
 
 // Resolved lazily: Tauri's window metadata may be installed by the test
 // harness after this module has been imported.
@@ -37,6 +45,30 @@ export const backend = {
 
   getSessionActivity(id: string): Promise<SessionActivity | null> {
     return invoke<SessionActivity | null>("get_session_activity", { id });
+  },
+
+  loadConfig(): Promise<AppConfig> {
+    return invoke<AppConfig>("load_config");
+  },
+
+  syncReasoning(enabled: boolean): Promise<void> {
+    return invoke("sync_reasoning", { enabled });
+  },
+
+  listNotes(): Promise<NoteInfo[]> {
+    return invoke<NoteInfo[]>("list_notes");
+  },
+
+  createNote(title: string): Promise<NoteInfo> {
+    return invoke<NoteInfo>("create_note", { title });
+  },
+
+  readNote(name: string): Promise<string> {
+    return invoke<string>("read_note", { name });
+  },
+
+  listConversations(limit: number): Promise<Conversation[]> {
+    return invoke<Conversation[]>("list_conversations", { limit });
   },
 
   onOutput(callback: (event: OutputEvent) => void): Promise<UnlistenFn> {

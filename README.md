@@ -82,6 +82,50 @@ While the menu is open, `1`/`2`/`3` pick an entry and `Esc` closes it. A
 container tab opens the only running `hermes-*` container, or shows a picker
 when several are running.
 
+Open tabs are restored on the next launch (kind, title, resumed conversation
+and vim tabs), without keeping the old shells alive.
+
+### Left sidebar
+
+Toggle it with the first title-bar button or `Ctrl+Shift+B` (its state is
+remembered). It stays usable whatever the active tab is (Hermes, Bash or
+Container) and contains, from top to bottom:
+
+- **Notes** — `+` creates a Markdown note in
+  `~/.config/hermes-terminal/notes/<slug>.md` (from a title, e.g. `Plan Q2` →
+  `plan-q2.md`). Clicking a note opens a rendered preview; **Edit in vim** opens
+  a Bash tab running `vim` on that file. Raw HTML in notes is escaped.
+- **Config** — clicking `config.json` opens (or focuses) a Bash tab running
+  `vim ~/.config/hermes-terminal/config.json`.
+- **Conversations** — the most recent Hermes conversations from
+  `~/.hermes/state.db` (10 by default, see `maxConversations`). Clicking one
+  resumes it in a new Hermes tab via `hermes --resume <id>`. The list refreshes
+  when the window regains focus, when a tab closes, or via its refresh button.
+
+Right-click inside a terminal for Copy / Paste / Select All / Find…, and press
+`Ctrl+Shift+F` to search the active terminal's scrollback (Enter / Shift+Enter
+for next / previous match, Esc to close).
+
+### Config
+
+`~/.config/hermes-terminal/config.json` is created with defaults on first
+launch. Missing keys fall back to defaults; invalid JSON shows an error in the
+sidebar and uses defaults. Changes apply when the window regains focus (or when
+a config tab closes), no restart needed:
+
+```json
+{
+  "fontSize": 15,
+  "scrollback": 10000,
+  "maxConversations": 10,
+  "showReasoning": false
+}
+```
+
+`showReasoning` mirrors Hermes' own `display.show_reasoning` setting (Hermes
+has no per-launch override), so reasoning stays hidden by default and enabling
+it here updates `~/.hermes/config.yaml` through `hermes config set`.
+
 | Shortcut | Action |
 |---|---|
 | `Ctrl+Shift+1/2/3` | New Hermes / Bash / Container tab |
@@ -89,6 +133,8 @@ when several are running.
 | `Ctrl+Shift+W` | Close the active tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+1..9` | Go to tab n |
+| `Ctrl+Shift+F` | Find in the active terminal |
+| `Ctrl+Shift+B` | Toggle the sidebar |
 | `Ctrl+C` | Copy when text is selected, otherwise send interrupt |
 | `Ctrl+V` | Paste (bracketed paste aware) |
 
@@ -101,10 +147,25 @@ Hermes exits. Both tab logos are bundled in the repo: `src/assets/logo-hermes.pn
 ## Tests
 
 ```bash
-npm test                     # 28 unit tests
+npm test                     # 45 unit tests
 npx playwright install chromium
-npx playwright test          # 13 E2E tests in Chromium with mocked Tauri IPC
+npx playwright test          # 22 E2E tests in Chromium with mocked Tauri IPC
 ```
+
+## Project layout
+
+- `src/main.ts` — app shell: tabs, panes, shortcuts, modals, orchestration.
+- `src/backend.ts` — typed wrappers around Tauri commands and events.
+- `src/sidebar.ts` — Notes / Config / Conversations sidebar.
+- `src/search.ts` — terminal find bar wired to `@xterm/addon-search`.
+- `src/contextMenu.ts` — right-click terminal menu.
+- `src/lib/` — pure helpers with unit tests: `config`, `persistedTabs`,
+  `shortcuts`, `markdown`, `time`, `tabOrder`, `tabTitle`, `base64`,
+  `wheelScroll`.
+- `src-tauri/src/` — Rust side: `sessions` (PTYs + launch builders),
+  `environment` (WSL/Docker probing), `config`, `conversations`, `notes`,
+  `cleanup`, exposed through `lib.rs`.
+- `src/e2e-harness.ts` and `e2e/` — mocked Tauri IPC and Playwright specs.
 
 ## Status
 
@@ -113,9 +174,9 @@ Verified in a Linux sandbox: unit tests, E2E tests, `npm run build`, and
 interactive Windows run, real WSL/Hermes/Docker sessions, and the GitHub
 Actions workflows (CI on push/PR; Release on `v*` tags, draft NSIS release).
 
-Known limitations: a forced kill (Task Manager) skips session cleanup; tabs are
-not persisted; `hermes` must be an executable in `PATH`, not a shell alias or
-function.
+Known limitations: a forced kill (Task Manager) skips session cleanup; restored
+tabs reopen fresh shells (the old processes are not kept alive); `hermes` must
+be an executable in `PATH`, not a shell alias or function.
 
 ## License
 

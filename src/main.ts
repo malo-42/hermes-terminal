@@ -2,11 +2,18 @@ import "@xterm/xterm/css/xterm.css";
 import "./style.css";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
 import type { CloseRequestedEvent } from "@tauri-apps/api/window";
 import { backend } from "./backend";
-import type { ExitEvent, OutputEvent, SessionKind } from "./types";
+import { createContextMenu, type ContextMenuController } from "./contextMenu";
+import { SearchController } from "./search";
+import { noteDisplayName, noteTitleFromContent, SidebarController } from "./sidebar";
+import type { AppConfig, ExitEvent, NoteInfo, OutputEvent, SessionKind } from "./types";
+import { DEFAULT_CONFIG, normalizeConfig } from "./lib/config";
 import { decodeBase64, normalizePaste } from "./lib/base64";
-import { resolveShortcut } from "./lib/shortcuts";
+import { renderMarkdown } from "./lib/markdown";
+import { parseSavedTabs, serializeSavedTabs, type SavedTab } from "./lib/persistedTabs";
+import { resolveShortcut, type ShortcutAction } from "./lib/shortcuts";
 import { neighborIndexAfterClose, reorderTabs } from "./lib/tabOrder";
 import { defaultTabTitle, MAX_TAB_TITLE_LENGTH, sanitizeTabTitle } from "./lib/tabTitle";
 import { wheelLines } from "./lib/wheelScroll";
@@ -23,11 +30,18 @@ interface Tab {
   container: string | null;
   title: string;
   customTitle: boolean;
+  /** Pre-typed Bash command (Config / notes opened in vim). */
+  command: string | null;
+  /** Hermes conversation resumed with `--resume`. */
+  resumeId: string | null;
+  /** Stable key for Config ("config") and note ("note:<name>") tabs. */
+  fileKey: string | null;
   pane: HTMLDivElement;
   mount: HTMLDivElement;
   loadingEl: HTMLDivElement;
   term: Terminal;
   fit: FitAddon;
+  searchAddon: SearchAddon;
   live: boolean;
   liveAt: number;
   disposed: boolean;
@@ -36,10 +50,21 @@ interface Tab {
   startPromise: Promise<void>;
 }
 
+interface OpenTabOptions {
+  container?: string | null;
+  title?: string;
+  customTitle?: boolean;
+  command?: string | null;
+  resumeId?: string | null;
+  fileKey?: string | null;
+  activate?: boolean;
+}
+
 type ModalState =
   | { type: "busy"; title: string; message: string }
   | { type: "error"; title: string; message: string }
-  | { type: "container-picker"; containers: string[] };
+  | { type: "container-picker"; containers: string[] }
+  | { type: "note"; name: string; content: string };
 
 function mustElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -57,6 +82,20 @@ const btnClose = mustElement<HTMLButtonElement>("btn-close");
 const stage = mustElement<HTMLElement>("stage");
 const launcherMenu = mustElement<HTMLDivElement>("launcher-menu");
 const modalRoot = mustElement<HTMLDivElement>("modal-root");
+const contextMenuEl = mustElement<HTMLDivElement>("context-menu");
+const searchElements = {
+  bar: mustElement<HTMLDivElement>("search-bar"),
+  input: mustElement<HTMLInputElement>("search-input"),
+  count: mustElement<HTMLElement>("search-count"),
+  prev: mustElement<HTMLButtonElement>("search-prev"),
+  next: mustElement<HTMLButtonElement>("search-next"),
+  close: mustElement<HTMLButtonElement>("search-close"),
+};
+
+const TABS_STORAGE_KEY = "hermes-terminal.tabs.v1";
+const SIDEBAR_STORAGE_KEY = "hermes-terminal.sidebar.v1";
+const CONFIG_RELOAD_INTERVAL_MS = 800;
+const FOCUS_REFRESH_DELAY_MS = 150;
 
 const tabs: Tab[] = [];
 let activeId: string | null = null;
@@ -73,6 +112,15 @@ let fitFrame = 0;
 let maximizeCheck = 0;
 let activityTimer = 0;
 let activityPollInFlight = false;
+let restoring = false;
+let appConfig: AppConfig = DEFAULT_CONFIG;
+let configError: string | null = null;
+let syncedReasoning: boolean | null = null;
+let lastConfigLoad = 0;
+let focusRefreshTimer = 0;
+let sidebar: SidebarController;
+let search: SearchController;
+let contextMenu: ContextMenuController;
 
 const ACTIVITY_POLL_MS = 750;
 const HERMES_START_GRACE_MS = 1800;
@@ -127,7 +175,19 @@ function focusActiveTerminal(): void {
 /* Terminal panes                                                             */
 /* -------------------------------------------------------------------------- */
 
-function createTab(id: string, kind: SessionKind, container: string | null, title: string): Tab {
+function createTab(
+  id: string,
+  kind: SessionKind,
+  title: string,
+  options: {
+    container?: string | null;
+    customTitle?: boolean;
+    command?: string | null;
+    resumeId?: string | null;
+    fileKey?: string | null;
+  } = {},
+): Tab {
+  const container = options.container ?? null;
   const pane = document.createElement("div");
   pane.className = "terminal-pane";
   pane.dataset.tabId = id;
@@ -144,13 +204,14 @@ function createTab(id: string, kind: SessionKind, container: string | null, titl
 
   const term = new Terminal({
     fontFamily: '"Cascadia Mono", Consolas, "Courier New", monospace',
-    fontSize: 15,
+    fontSize: appConfig.fontSize,
     lineHeight: 1.2,
     letterSpacing: 0,
     cursorBlink: true,
     cursorStyle: "block",
     cursorInactiveStyle: "outline",
-    scrollback: 10000,
+    scrollback: appConfig.scrollback,
+    allowProposedApi: true,
     allowTransparency: false,
     theme: {
       background: "#0b0b0b",
@@ -180,6 +241,8 @@ function createTab(id: string, kind: SessionKind, container: string | null, titl
 
   const fit = new FitAddon();
   term.loadAddon(fit);
+  const searchAddon = new SearchAddon();
+  term.loadAddon(searchAddon);
 
   // Wheel scrolling is owned here instead of by xterm.js' built-in handler.
   // With the built-in handler, output that arrives while the user wheels makes
@@ -227,12 +290,16 @@ function createTab(id: string, kind: SessionKind, container: string | null, titl
     activity: kind,
     container,
     title,
-    customTitle: false,
+    customTitle: options.customTitle === true,
+    command: options.command ?? null,
+    resumeId: options.resumeId ?? null,
+    fileKey: options.fileKey ?? null,
     pane,
     mount,
     loadingEl,
     term,
     fit,
+    searchAddon,
     live: false,
     liveAt: 0,
     disposed: false,
@@ -287,6 +354,7 @@ function activateTab(id: string): void {
   const tab = findTab(id);
   if (!tab) return;
   if (renamingId !== null) renamingId = null;
+  if (search.isOpen) search.close(false);
   activeId = id;
   renderTabs();
   syncPanes();
@@ -344,26 +412,48 @@ function closeTabNow(tab: Tab): void {
   void start
     .catch(() => {})
     .then(() => backend.closeSession(tab.id))
+    .then(() => refreshSidebarAfterTab(tab))
     .catch((error: unknown) => {
       if (!quitting) showErrorModal("Incomplete cleanup", displayError(error));
     });
 }
 
-function openTab(kind: SessionKind, container: string | null = null): void {
+/** Reloads the sidebar data a tab may have changed (config, notes, history). */
+function refreshSidebarAfterTab(tab: Tab): void {
+  if (quitting) return;
+  if (tab.kind === "hermes" || tab.resumeId !== null) {
+    void sidebar.refreshConversations();
+  }
+  if (tab.fileKey?.startsWith("note:")) {
+    void sidebar.refreshNotes();
+  }
+  if (tab.fileKey === "config") {
+    void loadAppConfig();
+  }
+}
+
+function openTab(kind: SessionKind, options: OpenTabOptions = {}): void {
+  const container = options.container ?? null;
   const id = makeId();
-  const title = defaultTabTitle(kind);
-  const tab = createTab(id, kind, container, title);
+  const title = options.title ?? defaultTabTitle(kind);
+  const tab = createTab(id, kind, title, { ...options, container });
 
   stage.append(tab.pane);
   tabs.push(tab);
-  activeId = tab.id;
+  const activate = options.activate !== false;
+  if (activate) {
+    if (search.isOpen) search.close(false);
+    activeId = tab.id;
+  }
 
   renderTabs();
   syncPanes();
 
   tab.term.open(tab.mount);
-  fitTab(tab);
-  tab.term.focus();
+  if (tab.id === activeId) {
+    fitTab(tab);
+    tab.term.focus();
+  }
 
   const initialCols = tab.term.cols;
   const initialRows = tab.term.rows;
@@ -374,6 +464,8 @@ function openTab(kind: SessionKind, container: string | null = null): void {
         id,
         kind,
         container,
+        ...(tab.command ? { command: tab.command } : {}),
+        ...(tab.resumeId ? { resumeId: tab.resumeId } : {}),
         cols: initialCols,
         rows: initialRows,
       });
@@ -619,6 +711,26 @@ function renderTabs(): void {
   }
 
   tabsEl.replaceChildren(fragment);
+  saveTabs();
+}
+
+/** Persists the open tabs (kind, title and launch data) across restarts. */
+function saveTabs(): void {
+  if (restoring) return;
+  const saved: SavedTab[] = tabs.map((tab) => ({
+    kind: tab.kind,
+    container: tab.container,
+    title: tab.title,
+    customTitle: tab.customTitle,
+    command: tab.command,
+    resumeId: tab.resumeId,
+    fileKey: tab.fileKey,
+  }));
+  try {
+    localStorage.setItem(TABS_STORAGE_KEY, serializeSavedTabs(saved));
+  } catch {
+    // Storage can be unavailable (private mode / quota); persistence is best-effort.
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -666,7 +778,7 @@ function launchKind(kind: SessionKind): void {
   if (kind === "container") {
     void openContainerFlow();
   } else {
-    openTab(kind, null);
+    openTab(kind);
   }
 }
 
@@ -678,6 +790,9 @@ function setInert(on: boolean): void {
   titlebar.inert = on;
   stage.inert = on;
   launcherMenu.inert = on;
+  sidebar.setInert(on);
+  searchElements.bar.inert = on;
+  contextMenuEl.inert = on;
 }
 
 function closeModal(restoreFocus = true): void {
@@ -718,6 +833,7 @@ function renderModal(): void {
   actions.className = "modal-actions";
 
   let list: HTMLDivElement | null = null;
+  let noteBody: HTMLDivElement | null = null;
   let initialFocus: HTMLElement | null = null;
 
   switch (state.type) {
@@ -754,7 +870,7 @@ function renderModal(): void {
         item.title = name;
         item.addEventListener("click", () => {
           closeModal(false);
-          openTab("container", name);
+          openTab("container", { container: name });
         });
         list.append(item);
       }
@@ -764,9 +880,32 @@ function renderModal(): void {
       actions.append(cancel);
       break;
     }
+
+    case "note": {
+      modal.classList.add("modal-note");
+      const noteTitle = noteTitleFromContent(state.name, state.content);
+      title.textContent = noteTitle;
+      noteBody = document.createElement("div");
+      noteBody.className = "markdown-body";
+      noteBody.innerHTML = renderMarkdown(state.content);
+      const edit = makeButton("Edit in vim", "btn", () => {
+        closeModal(false);
+        openNoteInVim({ name: state.name }, noteTitle);
+      });
+      const close = makeButton("Close", "btn btn-primary", () => closeModal());
+      initialFocus = close;
+      actions.append(edit, close);
+      break;
+    }
   }
 
-  modal.append(title, message);
+  modal.setAttribute("aria-label", title.textContent || "Dialog");
+  modal.append(title);
+  if (noteBody) {
+    modal.append(noteBody);
+  } else {
+    modal.append(message);
+  }
   if (list) modal.append(list);
   modal.append(actions);
   modalRoot.replaceChildren(modal);
@@ -780,6 +919,8 @@ function renderModal(): void {
 
 function setModal(state: ModalState): void {
   if (menuOpen) closeMenu();
+  if (search.isOpen) search.close(false);
+  contextMenu.close();
   modalState = state;
   modalToken += 1;
   renderModal();
@@ -870,7 +1011,7 @@ async function openContainerFlow(): Promise<void> {
     const only = names[0];
     if (!only) return;
     closeModal(false);
-    openTab("container", only);
+    openTab("container", { container: only });
     return;
   }
 
@@ -934,6 +1075,7 @@ function applyActivity(tab: Tab, activity: "hermes" | "bash" | "container"): voi
     tab.title = defaultTabTitle(activity);
   }
   if (renamingId === null) renderTabs();
+  else saveTabs();
 }
 
 async function pollActivities(): Promise<void> {
@@ -988,18 +1130,106 @@ async function pasteClipboard(tab: Tab): Promise<void> {
   }
 }
 
+/** Shortcuts that still work while a sidebar/search text input has focus. */
+function isInputFriendlyShortcut(action: ShortcutAction): boolean {
+  return (
+    action.type === "launch" ||
+    action.type === "close-tab" ||
+    action.type === "next-tab" ||
+    action.type === "prev-tab" ||
+    action.type === "select-tab" ||
+    action.type === "find" ||
+    action.type === "toggle-sidebar"
+  );
+}
+
+function executeShortcut(action: ShortcutAction, tab: Tab | undefined): void {
+  switch (action.type) {
+    case "close-menu":
+      closeMenu();
+      break;
+    case "launch":
+      launchKind(action.kind);
+      break;
+    case "close-tab":
+      if (activeId) requestCloseTab(activeId);
+      break;
+    case "next-tab":
+      nextTab(1);
+      break;
+    case "prev-tab":
+      nextTab(-1);
+      break;
+    case "select-tab": {
+      const targetTab = tabs[action.index];
+      if (targetTab) activateTab(targetTab.id);
+      break;
+    }
+    case "copy":
+      if (tab) void copySelection(tab);
+      break;
+    case "paste":
+      if (tab) void pasteClipboard(tab);
+      break;
+    case "find":
+      openSearch();
+      break;
+    case "toggle-sidebar":
+      toggleSidebar();
+      break;
+  }
+}
+
 function handleGlobalKeyDown(event: KeyboardEvent): void {
   if (event.isComposing) return;
   if (renamingId !== null) return;
 
   const target = event.target;
-  if (target instanceof HTMLInputElement) return;
+  if (target instanceof HTMLInputElement) {
+    // Text inputs keep their own editing keys (typing, Ctrl+C/V, Escape);
+    // Ctrl+Shift application shortcuts (new tab, switch tab, find, sidebar)
+    // still work, e.g. from the find bar.
+    if (modalState) return;
+    const inputAction = resolveShortcut(event, { menuOpen: false, hasSelection: false });
+    if (!inputAction || !isInputFriendlyShortcut(inputAction)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (menuOpen) closeMenu();
+    contextMenu.close();
+    executeShortcut(inputAction, activeTab());
+    return;
+  }
 
   if (modalState) {
     if (event.code === "Escape") {
       event.preventDefault();
       event.stopPropagation();
       if (!quitting) closeModal();
+      return;
+    }
+    if (event.code === "Tab") {
+      // Keep keyboard focus inside the dialog (no focus trap previously).
+      const focusables = Array.from(
+        modalRoot.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), [href], input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.offsetParent !== null);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement;
+      const inside = active instanceof Node && modalRoot.contains(active);
+      if (!first || !last) return;
+      if (event.shiftKey && (active === first || !inside)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !inside)) {
+        event.preventDefault();
+        first.focus();
+      }
       return;
     }
     // Let keyboard activation reach buttons inside the dialog; everything
@@ -1044,35 +1274,8 @@ function handleGlobalKeyDown(event: KeyboardEvent): void {
   }
 
   if (menuOpen) closeMenu();
-
-  switch (action.type) {
-    case "close-menu":
-      closeMenu();
-      break;
-    case "launch":
-      launchKind(action.kind);
-      break;
-    case "close-tab":
-      if (activeId) requestCloseTab(activeId);
-      break;
-    case "next-tab":
-      nextTab(1);
-      break;
-    case "prev-tab":
-      nextTab(-1);
-      break;
-    case "select-tab": {
-      const targetTab = tabs[action.index];
-      if (targetTab) activateTab(targetTab.id);
-      break;
-    }
-    case "copy":
-      if (tab) void copySelection(tab);
-      break;
-    case "paste":
-      if (tab) void pasteClipboard(tab);
-      break;
-  }
+  contextMenu.close();
+  executeShortcut(action, tab);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1169,8 +1372,149 @@ function onWindowBlur(): void {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Vim tabs, sidebar, config and search                                       */
+/* -------------------------------------------------------------------------- */
+
+/** Opens (or focuses) a Bash tab that runs `vim` on the given file. */
+function openCommandTab(title: string, command: string, fileKey: string): void {
+  if (modalState || quitting) return;
+  const existing = tabs.find((tab) => tab.fileKey === fileKey);
+  if (existing) {
+    activateTab(existing.id);
+    return;
+  }
+  openTab("bash", { title, customTitle: true, command, fileKey });
+}
+
+function openNoteInVim(note: NoteInfo, title = noteDisplayName(note)): void {
+  openCommandTab(
+    title,
+    `vim "$HOME/.config/hermes-terminal/notes/${note.name}"`,
+    `note:${note.name}`,
+  );
+}
+
+function openConfigInVim(): void {
+  openCommandTab("Config", 'vim "$HOME/.config/hermes-terminal/config.json"', "config");
+}
+
+function createSidebar(): void {
+  sidebar = new SidebarController({
+    openConfig: openConfigInVim,
+    previewNote: (note, content) => setModal({ type: "note", name: note.name, content }),
+    resumeConversation: (conversation) => {
+      if (modalState || quitting) return;
+      closeMenu();
+      const title = conversation.title.trim();
+      openTab("hermes", {
+        title: title || "Hermes",
+        customTitle: title.length > 0,
+        resumeId: conversation.id,
+      });
+    },
+    showError: (title, message) => showErrorModal(title, message),
+    onToggle: (open) => {
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, open ? "1" : "0");
+      } catch {
+        // Persistence is best-effort.
+      }
+      scheduleFit();
+    },
+  });
+
+  let open = true;
+  try {
+    open = localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "0";
+  } catch {
+    open = true;
+  }
+  sidebar.setOpen(open, false);
+}
+
+function toggleSidebar(): void {
+  if (modalState || quitting) return;
+  sidebar.toggle();
+}
+
+async function loadAppConfig(): Promise<void> {
+  lastConfigLoad = Date.now();
+  try {
+    appConfig = normalizeConfig(await backend.loadConfig());
+    configError = null;
+  } catch (error) {
+    appConfig = DEFAULT_CONFIG;
+    configError = displayError(error);
+  }
+
+  for (const tab of tabs) {
+    if (tab.disposed) continue;
+    if (tab.term.options.fontSize !== appConfig.fontSize) {
+      tab.term.options.fontSize = appConfig.fontSize;
+    }
+    if (tab.term.options.scrollback !== appConfig.scrollback) {
+      tab.term.options.scrollback = appConfig.scrollback;
+    }
+  }
+  sidebar.setConfig(appConfig, configError);
+  scheduleFit();
+
+  // Mirror showReasoning into Hermes' own config (once per change).
+  if (syncedReasoning !== appConfig.showReasoning) {
+    const wanted = appConfig.showReasoning;
+    syncedReasoning = wanted;
+    void backend.syncReasoning(wanted).catch((error: unknown) => {
+      syncedReasoning = null;
+      console.warn("Could not sync Hermes display.show_reasoning:", error);
+    });
+  }
+}
+
+function openSearch(): void {
+  if (modalState || quitting) return;
+  const tab = activeTab();
+  if (!tab || tab.disposed) return;
+  if (menuOpen) closeMenu();
+  contextMenu.close();
+  search.open(tab.searchAddon);
+}
+
+function onWindowFocus(): void {
+  if (quitting) return;
+  window.clearTimeout(focusRefreshTimer);
+  focusRefreshTimer = window.setTimeout(() => {
+    if (quitting) return;
+    if (Date.now() - lastConfigLoad >= CONFIG_RELOAD_INTERVAL_MS) {
+      void loadAppConfig();
+    }
+    if (sidebar.isOpen) {
+      void sidebar.refreshConversations();
+      void sidebar.refreshNotes();
+    }
+  }, FOCUS_REFRESH_DELAY_MS);
+}
+
+/* -------------------------------------------------------------------------- */
 /* Initialisation                                                             */
 /* -------------------------------------------------------------------------- */
+
+function openTerminalContextMenu(event: MouseEvent): void {
+  event.preventDefault();
+  if (modalState || quitting) return;
+  const target = event.target;
+  if (!(target instanceof Element) || !target.closest(".terminal-pane.active .terminal-mount")) {
+    return;
+  }
+  const tab = activeTab();
+  if (!tab || tab.disposed) return;
+
+  contextMenu.openAt(event.clientX, event.clientY, [
+    { label: "Copy", disabled: !tab.term.hasSelection(), run: () => void copySelection(tab) },
+    { label: "Paste", run: () => void pasteClipboard(tab) },
+    { label: "Select All", run: () => tab.term.selectAll() },
+    { label: "Find…", run: () => openSearch() },
+  ]);
+}
 
 function bindStaticUi(): void {
   // "+" opens a default terminal (Bash) directly; the three-bar button opens
@@ -1183,6 +1527,11 @@ function bindStaticUi(): void {
   launcherToggle.addEventListener("click", () => {
     if (modalState) return;
     toggleMenu();
+  });
+
+  mustElement<HTMLButtonElement>("sidebar-toggle").addEventListener("click", () => {
+    if (modalState) return;
+    toggleSidebar();
   });
 
   for (const button of launcherMenu.querySelectorAll<HTMLButtonElement>(".menu-item")) {
@@ -1215,6 +1564,10 @@ function bindStaticUi(): void {
   modalRoot.addEventListener("pointerdown", (event) => {
     if (event.target === modalRoot && modalState && !quitting) closeModal();
   });
+  // Notes may contain links: never navigate the WebView away from the app.
+  modalRoot.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest("a")) event.preventDefault();
+  });
 
   window.addEventListener("pointerdown", onGlobalPointerDown, true);
   window.addEventListener("pointermove", onWindowPointerMove, { passive: true });
@@ -1223,7 +1576,8 @@ function bindStaticUi(): void {
   window.addEventListener("keydown", handleGlobalKeyDown, true);
   window.addEventListener("resize", onWindowResize);
   window.addEventListener("blur", onWindowBlur);
-  window.addEventListener("contextmenu", (event) => event.preventDefault());
+  window.addEventListener("focus", onWindowFocus);
+  window.addEventListener("contextmenu", openTerminalContextMenu);
   document.addEventListener("dragover", (event) => event.preventDefault());
   document.addEventListener("drop", (event) => event.preventDefault());
   new ResizeObserver(() => scheduleFit()).observe(stage);
@@ -1231,6 +1585,9 @@ function bindStaticUi(): void {
 
 async function init(): Promise<void> {
   bindStaticUi();
+  createSidebar();
+  contextMenu = createContextMenu(contextMenuEl);
+  search = new SearchController(searchElements, () => focusActiveTerminal());
 
   await Promise.all([
     backend.onOutput(handleOutput),
@@ -1243,10 +1600,39 @@ async function init(): Promise<void> {
   ]);
 
   await updateMaximizeState();
-  renderTabs();
+  await loadAppConfig();
 
-  // Start in a Bash session instead of an empty window.
-  openTab("bash", null);
+  let savedTabs: SavedTab[] = [];
+  try {
+    savedTabs = parseSavedTabs(localStorage.getItem(TABS_STORAGE_KEY));
+  } catch {
+    savedTabs = [];
+  }
+
+  if (savedTabs.length > 0) {
+    restoring = true;
+    for (const saved of savedTabs) {
+      openTab(saved.kind, {
+        container: saved.container,
+        title: saved.title,
+        customTitle: saved.customTitle,
+        command: saved.command,
+        resumeId: saved.resumeId,
+        fileKey: saved.fileKey,
+        activate: false,
+      });
+    }
+    restoring = false;
+    const target = tabs[tabs.length - 1];
+    if (target) activateTab(target.id);
+    else saveTabs();
+  } else {
+    // Start in a Bash session instead of an empty window.
+    openTab("bash");
+  }
+
+  void sidebar.refreshNotes();
+  void sidebar.refreshConversations();
 
   if (!activityTimer) {
     activityTimer = window.setInterval(() => void pollActivities(), ACTIVITY_POLL_MS);

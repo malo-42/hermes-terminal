@@ -9,7 +9,9 @@ export type ShortcutAction =
   | { type: "prev-tab" }
   | { type: "select-tab"; index: number }
   | { type: "copy" }
-  | { type: "paste" };
+  | { type: "paste" }
+  | { type: "find" }
+  | { type: "toggle-sidebar" };
 
 export interface KeyEventLike {
   code: string;
@@ -73,6 +75,8 @@ export function resolveShortcut(event: KeyEventLike, context: ShortcutContext): 
     // Ctrl+Shift+T opens a default terminal (Bash), like the "+" button.
     if (lowerKey === "t") return { type: "launch", kind: "bash" };
     if (lowerKey === "w") return { type: "close-tab" };
+    if (lowerKey === "f") return { type: "find" };
+    if (lowerKey === "b") return { type: "toggle-sidebar" };
   }
 
   if (ctrlKey && !altKey && !metaKey && code === "Tab") {

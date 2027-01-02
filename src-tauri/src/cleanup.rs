@@ -15,16 +15,32 @@ fn log_failure(scope: &str, token: &str, detail: String) {
     eprintln!("[hermes-terminal] {scope} cleanup incomplete (session {token}): {detail}");
 }
 
-/// Kills every process in the default WSL distro that belongs to the session.
-pub fn cleanup_wsl_processes(token: &str) {
-    let args = [
+fn wsl_cleanup_args<'a>(token: &'a str) -> [&'a str; 6] {
+    [
         "-e",
         "bash",
         "-c",
         CLEANUP_SCRIPT,
         "hermes-terminal-cleanup",
         token,
-    ];
+    ]
+}
+
+fn docker_cleanup_args<'a>(container: &'a str, token: &'a str) -> [&'a str; 7] {
+    [
+        "exec",
+        container,
+        "bash",
+        "-c",
+        CLEANUP_SCRIPT,
+        "hermes-terminal-cleanup",
+        token,
+    ]
+}
+
+/// Kills every process in the default WSL distro that belongs to the session.
+pub fn cleanup_wsl_processes(token: &str) {
+    let args = wsl_cleanup_args(token);
 
     match environment::run_wsl(&args, CLEANUP_TIMEOUT) {
         Ok(output) if output.success() => {}
@@ -44,15 +60,7 @@ pub fn cleanup_wsl_processes(token: &str) {
 
 /// Kills every process inside the container that belongs to the session.
 pub fn cleanup_container_processes(cli: DockerCli, container: &str, token: &str) {
-    let args = [
-        "exec",
-        container,
-        "bash",
-        "-c",
-        CLEANUP_SCRIPT,
-        "hermes-terminal-cleanup",
-        token,
-    ];
+    let args = docker_cleanup_args(container, token);
 
     match environment::run_docker(cli, &args, CLEANUP_TIMEOUT) {
         Ok(output) if output.success() => {}
@@ -80,5 +88,40 @@ pub fn cleanup_container_processes(cli: DockerCli, container: &str, token: &str)
             }
         }
         Err(error) => log_failure("container", token, format!("\"{container}\": {error}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wsl_cleanup_passes_the_session_token_as_script_argument() {
+        let args = wsl_cleanup_args("hermes-terminal-abc");
+        assert_eq!(args[0], "-e");
+        assert_eq!(args[1], "bash");
+        assert_eq!(args[2], "-c");
+        assert!(args[3].contains("HERMES_TERMINAL_SESSION"));
+        assert_eq!(args[4], "hermes-terminal-cleanup");
+        assert_eq!(args[5], "hermes-terminal-abc");
+    }
+
+    #[test]
+    fn docker_cleanup_targets_the_container_before_the_script() {
+        let args = docker_cleanup_args("hermes-web-1", "tok");
+        assert_eq!(args[0], "exec");
+        assert_eq!(args[1], "hermes-web-1");
+        assert_eq!(args[2], "bash");
+        assert_eq!(args[3], "-c");
+        assert_eq!(args[5], "hermes-terminal-cleanup");
+        assert_eq!(args[6], "tok");
+    }
+
+    #[test]
+    fn cleanup_script_scopes_kills_to_the_token_tree() {
+        assert!(CLEANUP_SCRIPT.contains("HERMES_TERMINAL_SESSION"));
+        assert!(CLEANUP_SCRIPT.contains("signal_all TERM"));
+        assert!(CLEANUP_SCRIPT.contains("signal_all KILL"));
+        assert!(CLEANUP_SCRIPT.contains("kill -s"));
     }
 }

@@ -36,6 +36,12 @@ pub struct CreateSessionRequest {
     pub kind: SessionKind,
     #[serde(default)]
     pub container: Option<String>,
+    /// Optional command pre-typed in a Bash tab (for example `vim config.json`).
+    #[serde(default)]
+    pub command: Option<String>,
+    /// Hermes session ID to reopen with `hermes --resume <id>`.
+    #[serde(default)]
+    pub resume_id: Option<String>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -450,64 +456,152 @@ fn validate_container_name(container: &str) -> Result<(), String> {
     }
 }
 
-fn build_launch(request: &CreateSessionRequest, token: &str) -> Result<LaunchSpec, String> {
-    let marker = format!("HERMES_TERMINAL_SESSION={token}");
+const MAX_INITIAL_COMMAND: usize = 500;
+const MAX_SESSION_ID: usize = 80;
 
+fn validate_resume_id(id: &str) -> Result<(), String> {
+    let valid = !id.is_empty()
+        && id.len() <= MAX_SESSION_ID
+        && id
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_');
+    if valid {
+        Ok(())
+    } else {
+        Err("Invalid Hermes session ID.".into())
+    }
+}
+
+fn validate_initial_command(command: &str) -> Result<String, String> {
+    let trimmed = command.trim();
+    if trimmed.is_empty() {
+        return Err("The initial command is empty.".into());
+    }
+    if trimmed.chars().count() > MAX_INITIAL_COMMAND {
+        return Err(format!(
+            "The initial command is longer than {MAX_INITIAL_COMMAND} characters."
+        ));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err("The initial command contains control characters.".into());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn wsl_bash_launch(token: &str, initial_input: Option<String>) -> LaunchSpec {
+    LaunchSpec {
+        program: "wsl.exe".to_string(),
+        args: vec![
+            "--cd".to_string(),
+            "~".to_string(),
+            "-e".to_string(),
+            "env".to_string(),
+            format!("HERMES_TERMINAL_SESSION={token}"),
+            "TERM=xterm-256color".to_string(),
+            "COLORTERM=truecolor".to_string(),
+            "bash".to_string(),
+            "-i".to_string(),
+        ],
+        initial_input,
+        meta: SessionMeta {
+            token: token.to_string(),
+            container: None,
+            docker: None,
+        },
+    }
+}
+
+/// Builds the Hermes tab launch once the executable path is known. Hermes runs
+/// as Bash's foreground job so quitting it returns to the Bash prompt in the
+/// same tab; `--resume` reopens an existing conversation.
+fn build_hermes_launch(
+    hermes_path: &str,
+    token: &str,
+    resume_id: Option<&str>,
+) -> Result<LaunchSpec, String> {
+    let quoted = shell_quote(hermes_path);
+    let input = match resume_id {
+        Some(id) => {
+            validate_resume_id(id)?;
+            format!("{quoted} --resume {}\n", shell_quote(id))
+        }
+        None => format!("{quoted}\n"),
+    };
+    Ok(wsl_bash_launch(token, Some(input)))
+}
+
+fn build_bash_launch(token: &str, command: Option<&str>) -> Result<LaunchSpec, String> {
+    let input = match command {
+        Some(command) => Some(format!("{}\n", validate_initial_command(command)?)),
+        None => None,
+    };
+    Ok(wsl_bash_launch(token, input))
+}
+
+/// Builds a container tab launch for a validated container name and Docker CLI.
+fn build_container_launch(
+    container: &str,
+    cli: DockerCli,
+    token: &str,
+) -> Result<LaunchSpec, String> {
+    validate_container_name(container)?;
+
+    let docker_args: Vec<String> = vec![
+        "exec".to_string(),
+        "-it".to_string(),
+        "-w".to_string(),
+        "/".to_string(),
+        "-e".to_string(),
+        format!("HERMES_TERMINAL_SESSION={token}"),
+        "-e".to_string(),
+        "TERM=xterm-256color".to_string(),
+        "-e".to_string(),
+        "COLORTERM=truecolor".to_string(),
+        container.to_string(),
+        "bash".to_string(),
+        "-i".to_string(),
+    ];
+
+    let (program, args) = match cli {
+        DockerCli::Wsl => {
+            let mut args = vec![
+                "-e".to_string(),
+                "env".to_string(),
+                format!("HERMES_TERMINAL_SESSION={token}"),
+                "TERM=xterm-256color".to_string(),
+                "COLORTERM=truecolor".to_string(),
+                "docker".to_string(),
+            ];
+            args.extend(docker_args);
+            ("wsl.exe".to_string(), args)
+        }
+        DockerCli::WindowsHost => ("docker.exe".to_string(), docker_args),
+    };
+
+    Ok(LaunchSpec {
+        program,
+        args,
+        initial_input: None,
+        meta: SessionMeta {
+            token: token.to_string(),
+            container: Some(container.to_string()),
+            docker: Some(cli),
+        },
+    })
+}
+
+fn build_launch(request: &CreateSessionRequest, token: &str) -> Result<LaunchSpec, String> {
     match request.kind {
         SessionKind::Hermes => {
             // Resolve the executable through the same login/interactive shell
             // the user's WSL window uses; no installation path is assumed.
-            // The tab is an interactive Bash session with the resolved path
-            // pre-typed, so Hermes runs as Bash's foreground job and quitting
-            // Hermes returns to the Bash prompt in the same tab.
             let hermes_path = environment::resolve_hermes_path()?;
-            let input = format!("{}\n", shell_quote(&hermes_path));
-
-            Ok(LaunchSpec {
-                program: "wsl.exe".to_string(),
-                args: vec![
-                    "--cd".to_string(),
-                    "~".to_string(),
-                    "-e".to_string(),
-                    "env".to_string(),
-                    marker,
-                    "TERM=xterm-256color".to_string(),
-                    "COLORTERM=truecolor".to_string(),
-                    "bash".to_string(),
-                    "-i".to_string(),
-                ],
-                initial_input: Some(input),
-                meta: SessionMeta {
-                    token: token.to_string(),
-                    container: None,
-                    docker: None,
-                },
-            })
+            build_hermes_launch(&hermes_path, token, request.resume_id.as_deref())
         }
 
         SessionKind::Bash => {
             environment::ensure_wsl_default()?;
-
-            Ok(LaunchSpec {
-                program: "wsl.exe".to_string(),
-                args: vec![
-                    "--cd".to_string(),
-                    "~".to_string(),
-                    "-e".to_string(),
-                    "env".to_string(),
-                    marker,
-                    "TERM=xterm-256color".to_string(),
-                    "COLORTERM=truecolor".to_string(),
-                    "bash".to_string(),
-                    "-i".to_string(),
-                ],
-                initial_input: None,
-                meta: SessionMeta {
-                    token: token.to_string(),
-                    container: None,
-                    docker: None,
-                },
-            })
+            build_bash_launch(token, request.command.as_deref())
         }
 
         SessionKind::Container => {
@@ -522,49 +616,7 @@ fn build_launch(request: &CreateSessionRequest, token: &str) -> Result<LaunchSpe
 
             let cli = environment::detect_docker_cli()?;
             environment::ensure_container_active(cli, &container)?;
-
-            let docker_args: Vec<String> = vec![
-                "exec".to_string(),
-                "-it".to_string(),
-                "-w".to_string(),
-                "/".to_string(),
-                "-e".to_string(),
-                marker.clone(),
-                "-e".to_string(),
-                "TERM=xterm-256color".to_string(),
-                "-e".to_string(),
-                "COLORTERM=truecolor".to_string(),
-                container.clone(),
-                "bash".to_string(),
-                "-i".to_string(),
-            ];
-
-            let (program, args) = match cli {
-                DockerCli::Wsl => {
-                    let mut args = vec![
-                        "-e".to_string(),
-                        "env".to_string(),
-                        marker,
-                        "TERM=xterm-256color".to_string(),
-                        "COLORTERM=truecolor".to_string(),
-                        "docker".to_string(),
-                    ];
-                    args.extend(docker_args);
-                    ("wsl.exe".to_string(), args)
-                }
-                DockerCli::WindowsHost => ("docker.exe".to_string(), docker_args),
-            };
-
-            Ok(LaunchSpec {
-                program,
-                args,
-                initial_input: None,
-                meta: SessionMeta {
-                    token: token.to_string(),
-                    container: Some(container),
-                    docker: Some(cli),
-                },
-            })
+            build_container_launch(&container, cli, token)
         }
     }
 }
@@ -603,5 +655,101 @@ mod tests {
             "'/home/malo/my bin/hermes'"
         );
         assert_eq!(shell_quote("/tmp/it's/hermes"), "'/tmp/it'\\''s/hermes'");
+    }
+
+    #[test]
+    fn hermes_launch_runs_resolved_path_in_wsl_bash() {
+        let spec = build_hermes_launch("/home/malo/.local/bin/hermes", "tok-1", None).unwrap();
+        assert_eq!(spec.program, "wsl.exe");
+        assert_eq!(
+            spec.args,
+            vec![
+                "--cd",
+                "~",
+                "-e",
+                "env",
+                "HERMES_TERMINAL_SESSION=tok-1",
+                "TERM=xterm-256color",
+                "COLORTERM=truecolor",
+                "bash",
+                "-i",
+            ]
+        );
+        assert_eq!(
+            spec.initial_input.as_deref(),
+            Some("/home/malo/.local/bin/hermes\n")
+        );
+        assert_eq!(spec.meta.token, "tok-1");
+    }
+
+    #[test]
+    fn hermes_launch_quotes_paths_and_resumes_by_id() {
+        let spec = build_hermes_launch(
+            "/home/malo/my bin/hermes",
+            "tok-2",
+            Some("20260102_101010_abcd"),
+        )
+        .unwrap();
+        assert_eq!(
+            spec.initial_input.as_deref(),
+            Some("'/home/malo/my bin/hermes' --resume 20260102_101010_abcd\n")
+        );
+
+        assert!(build_hermes_launch("/usr/bin/hermes", "tok", Some("")).is_err());
+        assert!(build_hermes_launch("/usr/bin/hermes", "tok", Some("with space")).is_err());
+        assert!(build_hermes_launch("/usr/bin/hermes", "tok", Some("id\nrm -rf /")).is_err());
+        assert!(build_hermes_launch("/usr/bin/hermes", "tok", Some(&"a".repeat(81))).is_err());
+    }
+
+    #[test]
+    fn bash_launch_is_plain_without_command() {
+        let spec = build_bash_launch("tok-3", None).unwrap();
+        assert_eq!(spec.program, "wsl.exe");
+        assert!(spec.initial_input.is_none());
+        assert_eq!(spec.meta.token, "tok-3");
+        assert!(spec.meta.container.is_none());
+    }
+
+    #[test]
+    fn bash_launch_pretypes_and_validates_commands() {
+        let spec = build_bash_launch(
+            "tok-4",
+            Some("  vim ~/.config/hermes-terminal/config.json  "),
+        )
+        .unwrap();
+        assert_eq!(
+            spec.initial_input.as_deref(),
+            Some("vim ~/.config/hermes-terminal/config.json\n")
+        );
+
+        assert!(build_bash_launch("tok", Some("   ")).is_err());
+        assert!(build_bash_launch("tok", Some("vim a\nvim b")).is_err());
+        assert!(build_bash_launch("tok", Some("vim a\u{0007}")).is_err());
+        assert!(build_bash_launch("tok", Some(&"x".repeat(501))).is_err());
+    }
+
+    #[test]
+    fn container_launch_uses_detected_docker_cli() {
+        let via_wsl =
+            build_container_launch("hermes-web-1", DockerCli::Wsl, "tok-5").unwrap();
+        assert_eq!(via_wsl.program, "wsl.exe");
+        let args = via_wsl.args.join(" ");
+        assert!(args.starts_with("-e env HERMES_TERMINAL_SESSION=tok-5 TERM=xterm-256color COLORTERM=truecolor docker exec -it -w /"));
+        assert!(args.contains("-e HERMES_TERMINAL_SESSION=tok-5 -e TERM=xterm-256color -e COLORTERM=truecolor hermes-web-1 bash -i"));
+        assert!(via_wsl.initial_input.is_none());
+        assert_eq!(via_wsl.meta.container.as_deref(), Some("hermes-web-1"));
+        assert_eq!(via_wsl.meta.docker, Some(DockerCli::Wsl));
+
+        let via_host =
+            build_container_launch("hermes-web-1", DockerCli::WindowsHost, "tok-5").unwrap();
+        assert_eq!(via_host.program, "docker.exe");
+        assert_eq!(via_host.args[0], "exec");
+        assert_eq!(via_host.meta.docker, Some(DockerCli::WindowsHost));
+    }
+
+    #[test]
+    fn container_launch_rejects_other_containers() {
+        assert!(build_container_launch("postgres", DockerCli::Wsl, "tok").is_err());
+        assert!(build_container_launch("hermes-x\n--help", DockerCli::Wsl, "tok").is_err());
     }
 }

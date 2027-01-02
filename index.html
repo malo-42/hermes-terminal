@@ -9,6 +9,21 @@
   <body>
     <div id="app">
       <header id="titlebar" aria-label="Title bar">
+        <button
+          id="sidebar-toggle"
+          type="button"
+          data-no-drag
+          aria-label="Toggle sidebar"
+          aria-controls="sidebar"
+          aria-expanded="true"
+          title="Toggle sidebar (Ctrl+Shift+B)"
+        >
+          <svg viewBox="0 0 14 14" aria-hidden="true">
+            <rect x="1.5" y="2" width="11" height="10" />
+            <path d="M5.25 2v10" />
+          </svg>
+        </button>
+
         <div id="tabs-scroll" data-no-drag>
           <div id="tabs" role="tablist" aria-label="Tabs"></div>
         </div>
@@ -64,7 +79,100 @@
         </div>
       </header>
 
-      <main id="stage" aria-label="Terminal"></main>
+      <div id="workspace">
+        <aside id="sidebar" aria-label="Sidebar">
+          <section class="sidebar-section">
+            <div class="sidebar-heading">
+              <span>Notes</span>
+              <button
+                id="new-note"
+                class="sidebar-icon-button"
+                type="button"
+                aria-label="New note"
+                title="New note"
+              >
+                <svg viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M7 2.5v9M2.5 7h9" />
+                </svg>
+              </button>
+            </div>
+            <form id="new-note-form" class="sidebar-form" hidden>
+              <input
+                id="new-note-input"
+                type="text"
+                maxlength="80"
+                placeholder="Note name"
+                aria-label="Note name"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <div class="sidebar-form-actions">
+                <button class="sidebar-small-button primary" type="submit">Create</button>
+                <button id="cancel-note" class="sidebar-small-button" type="button">Cancel</button>
+              </div>
+              <p id="new-note-error" class="sidebar-error" hidden></p>
+            </form>
+            <div id="notes-list" class="sidebar-list"></div>
+          </section>
+
+          <section class="sidebar-section">
+            <div class="sidebar-heading">
+              <span>Config</span>
+            </div>
+            <button
+              id="config-file"
+              class="sidebar-item"
+              type="button"
+              title="~/.config/hermes-terminal/config.json"
+            >
+              <span class="sidebar-item-label">config.json</span>
+            </button>
+            <p id="config-error" class="sidebar-error" hidden></p>
+          </section>
+
+          <section class="sidebar-section sidebar-section-grow">
+            <div class="sidebar-heading">
+              <span>Conversations</span>
+              <button
+                id="refresh-conversations"
+                class="sidebar-icon-button"
+                type="button"
+                aria-label="Refresh conversations"
+                title="Refresh conversations"
+              >
+                <svg viewBox="0 0 14 14" aria-hidden="true">
+                  <path d="M11.2 5.4A4.6 4.6 0 1 0 11.6 8.4" />
+                  <path d="M11.6 2.6v3h-3" />
+                </svg>
+              </button>
+            </div>
+            <div id="conversations-list" class="sidebar-list"></div>
+          </section>
+        </aside>
+
+        <main id="stage" aria-label="Terminal"></main>
+
+        <div id="search-bar" class="search-bar" role="search" hidden>
+          <input
+            id="search-input"
+            type="text"
+            aria-label="Find in terminal"
+            placeholder="Find"
+            spellcheck="false"
+            autocomplete="off"
+          />
+          <span id="search-count" class="search-count" aria-live="polite"></span>
+          <button id="search-prev" class="search-button" type="button" aria-label="Previous match" title="Previous match (Shift+Enter)">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 9.5V2.5M2.5 6L6 2.5 9.5 6" /></svg>
+          </button>
+          <button id="search-next" class="search-button" type="button" aria-label="Next match" title="Next match (Enter)">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2.5v7M2.5 6L6 9.5 9.5 6" /></svg>
+          </button>
+          <button id="search-close" class="search-button" type="button" aria-label="Close search" title="Close search (Esc)">
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" /></svg>
+          </button>
+        </div>
+      </div>
 
       <div id="launcher-menu" role="menu" aria-label="New session" hidden>
         <button class="menu-item" type="button" role="menuitem" data-kind="hermes">
@@ -81,6 +189,7 @@
         </button>
       </div>
 
+      <div id="context-menu" role="menu" aria-label="Terminal menu" hidden></div>
       <div id="modal-root" aria-hidden="true"></div>
     </div>
 

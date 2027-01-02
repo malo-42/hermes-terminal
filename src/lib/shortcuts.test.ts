@@ -78,6 +78,17 @@ describe("resolveShortcut", () => {
     expect(resolveShortcut(key({ code: "KeyW", key: "Z", ctrlKey: true, shiftKey: true }), closed)).toBeNull();
   });
 
+  it("opens terminal search with Ctrl+Shift+F and toggles the sidebar with Ctrl+Shift+B", () => {
+    expect(resolveShortcut(key({ code: "KeyF", key: "F", ctrlKey: true, shiftKey: true }), closed)).toEqual({
+      type: "find",
+    });
+    expect(resolveShortcut(key({ code: "KeyB", key: "B", ctrlKey: true, shiftKey: true }), closed)).toEqual({
+      type: "toggle-sidebar",
+    });
+    expect(resolveShortcut(key({ code: "KeyF", key: "f", ctrlKey: true }), closed)).toBeNull();
+    expect(resolveShortcut(key({ code: "KeyB", key: "b", ctrlKey: true }), closed)).toBeNull();
+  });
+
   it("handles Ctrl+Tab and Ctrl+Shift+Tab", () => {
     expect(resolveShortcut(key({ code: "Tab", key: "Tab", ctrlKey: true }), closed)).toEqual({ type: "next-tab" });
     expect(resolveShortcut(key({ code: "Tab", key: "Tab", ctrlKey: true, shiftKey: true }), closed)).toEqual({

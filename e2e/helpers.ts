@@ -15,12 +15,40 @@ export interface HarnessState {
   destroyed: boolean;
   minimized: number;
   dragCalls: number;
-  created: Array<{ id: string; kind: Kind; container: string | null; cols: number; rows: number }>;
+  created: Array<{
+    id: string;
+    kind: Kind;
+    container: string | null;
+    command?: string | null;
+    resumeId?: string | null;
+    cols: number;
+    rows: number;
+  }>;
   writes: Array<{ id: string; data: string }>;
   resizes: Array<{ id: string; cols: number; rows: number }>;
   closed: string[];
   closeAllCalls: number;
   foregroundBySession: Record<string, "hermes" | "bash" | "container" | "other" | null>;
+  config: {
+    fontSize: number;
+    scrollback: number;
+    maxConversations: number;
+    showReasoning: boolean;
+  };
+  configError: string | null;
+  syncReasoningCalls: boolean[];
+  notes: Array<{ name: string }>;
+  noteContents: Record<string, string>;
+  createNoteError: string | null;
+  conversations: Array<{
+    id: string;
+    title: string;
+    source: string;
+    lastActive: number;
+    messageCount: number;
+  }>;
+  listConversationsError: string | null;
+  conversationLimits: number[];
 }
 
 export interface KeyInit {
@@ -87,7 +115,9 @@ export async function pressKey(page: Page, init: KeyInit): Promise<void> {
   await page.evaluate((eventInit) => {
     const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
     target.dispatchEvent(new KeyboardEvent("keydown", { ...eventInit, bubbles: true, cancelable: true }));
-    target.dispatchEvent(new KeyboardEvent("keyup", { ...eventInit, bubbles: true, cancelable: true }));
+    // Like a real browser: keyup goes to whatever holds focus after keydown.
+    const upTarget = document.activeElement instanceof HTMLElement ? document.activeElement : target;
+    upTarget.dispatchEvent(new KeyboardEvent("keyup", { ...eventInit, bubbles: true, cancelable: true }));
   }, init);
 }
 

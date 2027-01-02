@@ -1,6 +1,6 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import type { CreateSessionRequest, SessionKind } from "./types";
+import type { AppConfig, Conversation, CreateSessionRequest, NoteInfo, SessionKind } from "./types";
 
 interface HarnessState {
   containers: string[];
@@ -21,6 +21,15 @@ interface HarnessState {
   closed: string[];
   closeAllCalls: number;
   foregroundBySession: Record<string, "hermes" | "bash" | "container" | "other" | null>;
+  config: AppConfig;
+  configError: string | null;
+  syncReasoningCalls: boolean[];
+  notes: NoteInfo[];
+  noteContents: Record<string, string>;
+  createNoteError: string | null;
+  conversations: Conversation[];
+  listConversationsError: string | null;
+  conversationLimits: number[];
 }
 
 function delay(ms: number): Promise<void> {
@@ -71,6 +80,15 @@ export function installE2eHarness(): void {
     closed: [],
     closeAllCalls: 0,
     foregroundBySession: {},
+    config: { fontSize: 15, scrollback: 10_000, maxConversations: 10, showReasoning: false },
+    configError: null,
+    syncReasoningCalls: [],
+    notes: [],
+    noteContents: {},
+    createNoteError: null,
+    conversations: [],
+    listConversationsError: null,
+    conversationLimits: [],
   };
 
   mockIPC(
@@ -154,6 +172,58 @@ export function installE2eHarness(): void {
           state.closeAllCalls += 1;
           if (state.closeAllDelayMs > 0) await delay(state.closeAllDelayMs);
           return null;
+
+        case "load_config": {
+          if (state.configError) throw state.configError;
+          return { ...state.config };
+        }
+
+        case "sync_reasoning": {
+          state.syncReasoningCalls.push(Boolean(payload.enabled));
+          return null;
+        }
+
+        case "list_notes":
+          return state.notes.map((note) => ({ ...note }));
+
+        case "create_note": {
+          if (state.createNoteError) throw state.createNoteError;
+          const title = String(payload.title ?? "").trim();
+          if (!title) throw "Note name is required.";
+          const base =
+            title
+              .toLowerCase()
+              .normalize("NFD")
+              .replace(/[\u0300-\u036f]/g, "")
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-+|-+$/g, "")
+              .slice(0, 60) || "note";
+          let name = `${base}.md`;
+          let suffix = 2;
+          while (state.notes.some((note) => note.name === name)) {
+            name = `${base}-${suffix}.md`;
+            suffix += 1;
+          }
+          state.notes.unshift({ name });
+          state.noteContents[name] = `# ${title}\n\n`;
+          return { name };
+        }
+
+        case "read_note": {
+          const name = String(payload.name ?? "");
+          if (state.noteContents[name] !== undefined) return state.noteContents[name];
+          if (state.notes.some((note) => note.name === name)) {
+            return `# ${name.replace(/\.md$/, "")}\n\n`;
+          }
+          throw `Could not read note "${name}".`;
+        }
+
+        case "list_conversations": {
+          const limit = Math.max(1, Math.min(Number(payload.limit ?? 10) || 10, 100));
+          state.conversationLimits.push(limit);
+          if (state.listConversationsError) throw state.listConversationsError;
+          return state.conversations.slice(0, limit).map((item) => ({ ...item }));
+        }
 
         default:
           console.warn("[e2e] unhandled IPC command:", cmd);
