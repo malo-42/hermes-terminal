@@ -39,8 +39,6 @@ interface Tab {
 type ModalState =
   | { type: "busy"; title: string; message: string }
   | { type: "error"; title: string; message: string }
-  | { type: "confirm-close-tab"; tabId: string; tabTitle: string }
-  | { type: "confirm-quit" }
   | { type: "container-picker"; containers: string[] };
 
 function mustElement<T extends HTMLElement>(id: string): T {
@@ -742,40 +740,6 @@ function renderModal(): void {
       break;
     }
 
-    case "confirm-close-tab": {
-      title.textContent = "Close tab?";
-      message.textContent = `"${state.tabTitle}" will be closed and its session stopped.`;
-      const cancel = makeButton("Cancel", "btn", () => closeModal());
-      cancel.dataset.modalCancel = "true";
-      const confirm = makeButton("Close", "btn btn-primary", () => {
-        const tab = findTab(state.tabId);
-        closeModal(false);
-        if (tab) closeTabNow(tab);
-      });
-      confirm.dataset.modalConfirm = "true";
-      initialFocus = cancel;
-      actions.append(cancel, confirm);
-      break;
-    }
-
-    case "confirm-quit": {
-      const count = tabs.length;
-      title.textContent = "Quit Hermes Terminal?";
-      message.textContent =
-        count <= 1
-          ? "1 open session will be stopped."
-          : `${count} open sessions will be stopped.`;
-      const cancel = makeButton("Cancel", "btn", () => closeModal());
-      cancel.dataset.modalCancel = "true";
-      const confirm = makeButton("Quit", "btn btn-primary", () => {
-        void confirmQuit();
-      });
-      confirm.dataset.modalConfirm = "true";
-      initialFocus = cancel;
-      actions.append(cancel, confirm);
-      break;
-    }
-
     case "container-picker": {
       title.textContent = "Choose a container";
       message.textContent =
@@ -828,17 +792,10 @@ function showErrorModal(title: string, message: string): void {
   setModal({ type: "error", title, message });
 }
 
-async function confirmQuit(): Promise<void> {
+/** Stops every session and closes the window; no confirmation dialog. */
+async function quitNow(): Promise<void> {
   if (quitting) return;
   quitting = true;
-
-  const confirm = modalRoot.querySelector<HTMLButtonElement>("[data-modal-confirm]");
-  const cancel = modalRoot.querySelector<HTMLButtonElement>("[data-modal-cancel]");
-  if (confirm) {
-    confirm.disabled = true;
-    confirm.textContent = "Closing…";
-  }
-  if (cancel) cancel.disabled = true;
 
   try {
     // Let in-flight create_session calls land before closing everything, so
@@ -859,14 +816,13 @@ async function confirmQuit(): Promise<void> {
 
 function requestCloseApp(event: CloseRequestedEvent): void {
   if (closingApproved) return;
-  // Without any session there is nothing to confirm or clean up.
+  // Without any session there is nothing to clean up.
   if (tabs.length === 0) return;
 
   event.preventDefault();
   if (quitting) return;
-  if (modalState?.type === "confirm-quit") return;
   closeMenu();
-  setModal({ type: "confirm-quit" });
+  void quitNow();
 }
 
 async function openContainerFlow(): Promise<void> {
@@ -940,9 +896,6 @@ function handleOutput(event: OutputEvent): void {
 function handleExit(event: ExitEvent): void {
   const tab = findTab(event.id);
   if (!tab || tab.disposed || quitting) return;
-  if (modalState?.type === "confirm-close-tab" && modalState.tabId === event.id) {
-    closeModal(false);
-  }
   closeTabNow(tab);
   focusActiveTerminal();
 }
@@ -952,7 +905,8 @@ function requestCloseTab(id: string): void {
   if (!tab || quitting) return;
   closeMenu();
   if (modalState) return;
-  setModal({ type: "confirm-close-tab", tabId: tab.id, tabTitle: tab.title });
+  closeTabNow(tab);
+  focusActiveTerminal();
 }
 
 /* -------------------------------------------------------------------------- */

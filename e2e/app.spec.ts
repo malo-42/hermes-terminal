@@ -66,7 +66,7 @@ test("on launch, a Bash tab opens automatically; closing with no session asks fo
   const initial = state.created[0]!;
 
   // Natural exit leaves the empty stage; closing the window then needs no
-  // confirmation because no session remains.
+  // cleanup because no session remains.
   await exitSession(page, initial.id);
   await expectTitles(page, []);
   await expect(page.locator("#stage > *")).toHaveCount(0);
@@ -179,7 +179,7 @@ test("direct shortcuts Ctrl+Shift+1/2/3 and tab switching", async ({ page }) => 
   await expectTitles(page, ["Bash", "Hermes", "Bash"]);
 });
 
-test("tab close: confirmation, button, middle click and Ctrl+Shift+W", async ({ page }) => {
+test("tab close: button, middle click and Ctrl+Shift+W", async ({ page }) => {
   await gotoEmptyApp(page);
   await ctrlShift(page, "Digit2", "2");
   await ctrlShift(page, "Digit1", "1");
@@ -187,43 +187,20 @@ test("tab close: confirmation, button, middle click and Ctrl+Shift+W", async ({ 
   await expectTitles(page, ["Bash", "Hermes", "Bash"]);
 
   const modal = page.locator("#modal-root");
-  const confirm = modal.locator('[data-modal-confirm="true"]');
-  const cancel = modal.locator('[data-modal-cancel="true"]');
 
-  // Ctrl+Shift+W on the active tab asks for confirmation; Cancel keeps it.
+  // Ctrl+Shift+W closes the active tab immediately, without confirmation.
   await pressKey(page, { key: "W", code: "KeyZ", ctrlKey: true, shiftKey: true });
-  await expect(modal).toHaveClass(/open/);
-  await expect(modal.locator(".modal-title")).toHaveText("Close tab?");
-  await expect(modal.locator(".modal-message")).toContainText("Bash");
-  await cancel.click();
-  await expect(modal).not.toHaveClass(/open/);
-  await expectTitles(page, ["Bash", "Hermes", "Bash"]);
-  expect((await getState(page)).closed).toHaveLength(0);
-
-  // Confirm with the primary button.
-  await pressKey(page, { key: "W", code: "KeyZ", ctrlKey: true, shiftKey: true });
-  await expect(modal).toHaveClass(/open/);
-  await confirm.click();
   await expectTitles(page, ["Bash", "Hermes"]);
+  await expect(modal).not.toHaveClass(/open/);
   await expect.poll(async () => (await getState(page)).closed.length).toBe(1);
 
-  // Mouse wheel click on an inactive tab asks for confirmation too.
+  // Mouse wheel click on an inactive tab closes it too.
   await page.locator("#tabs .tab").nth(0).click({ button: "middle" });
-  await expect(modal).toHaveClass(/open/);
-  await expect(modal.locator(".modal-message")).toContainText('"Bash"');
-  await cancel.click();
-  await expectTitles(page, ["Bash", "Hermes"]);
-
-  await page.locator("#tabs .tab").nth(0).click({ button: "middle" });
-  await confirm.click();
   await expectTitles(page, ["Hermes"]);
   await expect.poll(async () => (await getState(page)).closed.length).toBe(2);
 
   // Close the X button on the remaining tab.
   await page.locator("#tabs .tab .tab-close").click();
-  await expect(modal).toHaveClass(/open/);
-  await expect(modal.locator(".modal-message")).toContainText('"Hermes"');
-  await confirm.click();
   await expectTitles(page, []);
   await expect(page.locator("#stage > *")).toHaveCount(0);
   await expect.poll(async () => (await getState(page)).closed.length).toBe(3);
@@ -400,7 +377,7 @@ test("selection, copy, multi-line paste and shortcuts left to the shell", async 
     .toBe(true);
 });
 
-test("launch error, natural exit and quitting the app with confirmation", async ({ page }) => {
+test("launch error, natural exit and quitting the app", async ({ page }) => {
   await gotoEmptyApp(page);
   const modal = page.locator("#modal-root");
 
@@ -426,27 +403,14 @@ test("launch error, natural exit and quitting the app with confirmation", async 
   await expect(modal).not.toHaveClass(/open/);
   await expect.poll(async () => (await getState(page)).closed).toContain(id);
 
-  // Quit with an open tab: confirmation, Cancel, then Quit with a delay.
+  // Quit with an open tab: no confirmation dialog, sessions stop then the
+  // window closes.
   await openBashAndWait(page);
   await expectTitles(page, ["Bash"]);
-  await page.locator("#btn-close").click();
-  await expect(modal).toHaveClass(/open/);
-  await expect(modal.locator(".modal-title")).toHaveText("Quit Hermes Terminal?");
-  await expect(modal.locator(".modal-message")).toHaveText("1 open session will be stopped.");
-  let state = await getState(page);
-  expect(state.destroyed).toBe(false);
-  await modal.locator('[data-modal-cancel="true"]').click();
-  await expect(modal).not.toHaveClass(/open/);
-  await expectTitles(page, ["Bash"]);
-
   await patchState(page, { closeAllDelayMs: 150 });
   await page.locator("#btn-close").click();
-  await expect(modal).toHaveClass(/open/);
-  const quit = modal.locator('[data-modal-confirm="true"]');
-  await quit.click();
-  await expect(quit).toBeDisabled();
-  await expect(quit).toHaveText("Closing…");
-  state = await getState(page);
+  await expect(modal).not.toHaveClass(/open/);
+  let state = await getState(page);
   expect(state.destroyed).toBe(false);
   await expect.poll(async () => (await getState(page)).destroyed).toBe(true);
   state = await getState(page);
@@ -455,15 +419,12 @@ test("launch error, natural exit and quitting the app with confirmation", async 
 
 test("quitting during an in-flight creation waits for the session before closing everything", async ({ page }) => {
   await gotoEmptyApp(page);
-  const modal = page.locator("#modal-root");
 
   await patchState(page, { createDelayMs: 1200 });
   await ctrlShift(page, "Digit2", "2");
   await expectTitles(page, ["Bash"]);
   await page.locator("#btn-close").click();
-  await expect(modal.locator(".modal-title")).toHaveText("Quit Hermes Terminal?");
-  await modal.locator('[data-modal-confirm="true"]').click();
-  await expect(modal.locator('[data-modal-confirm="true"]')).toContainText("Closing…");
+  await expect(page.locator("#modal-root")).not.toHaveClass(/open/);
 
   // close_all_sessions must not run before the in-flight create_session landed.
   let state = await getState(page);
@@ -599,9 +560,6 @@ test("reference screenshots", async ({ page }) => {
   await page.locator("#launcher-toggle").click();
   await page.screenshot({ path: "test-results/screenshots/ui-tabs.png" });
   await page.keyboard.press("Escape");
-  await page.locator("#btn-close").click();
-  await expect(page.locator("#modal-root")).toHaveClass(/open/);
-  await page.screenshot({ path: "test-results/screenshots/ui-quit.png" });
 });
 
 test("wheel scrolling stays put when scrolling up and re-attaches to the bottom while output streams", async ({ page }) => {

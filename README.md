@@ -86,7 +86,7 @@ when several are running.
 |---|---|
 | `Ctrl+Shift+1/2/3` | New Hermes / Bash / Container tab |
 | `Ctrl+Shift+T` | New terminal tab (Bash), like `+` |
-| `Ctrl+Shift+W` | Close the active tab (asks confirmation) |
+| `Ctrl+Shift+W` | Close the active tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+1..9` | Go to tab n |
 | `Ctrl+C` | Copy when text is selected, otherwise send interrupt |
