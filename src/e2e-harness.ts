@@ -20,7 +20,7 @@ interface HarnessState {
   resizes: Array<{ id: string; cols: number; rows: number }>;
   closed: string[];
   closeAllCalls: number;
-  foregroundBySession: Record<string, "hermes" | "bash" | "other" | null>;
+  foregroundBySession: Record<string, "hermes" | "bash" | "container" | "other" | null>;
 }
 
 function delay(ms: number): Promise<void> {

@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow, type CloseRequestedEvent } from "@tauri-apps/api/window";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import type { CreateSessionRequest, ExitEvent, OutputEvent } from "./types";
+import type { CreateSessionRequest, ExitEvent, OutputEvent, SessionActivity } from "./types";
 
 // Resolved lazily: Tauri's window metadata may be installed by the test
 // harness after this module has been imported.
@@ -35,8 +35,8 @@ export const backend = {
     return invoke<string[]>("list_containers");
   },
 
-  getSessionActivity(id: string): Promise<"hermes" | "bash" | null> {
-    return invoke<"hermes" | "bash" | null>("get_session_activity", { id });
+  getSessionActivity(id: string): Promise<SessionActivity | null> {
+    return invoke<SessionActivity | null>("get_session_activity", { id });
   },
 
   onOutput(callback: (event: OutputEvent) => void): Promise<UnlistenFn> {

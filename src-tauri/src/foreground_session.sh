@@ -84,6 +84,80 @@ if [ "$lower_comm" = "hermes" ]; then
   exit 0
 fi
 
+# An interactive `docker exec|run|attach` (for example a `cd-hermes` alias that
+# drops into a container shell) makes the tab a shell inside a container.
+docker_interactive_into_container() {
+  local -a args
+  local i a sub=""
+  local via_compose=0 interactive=0 detached=0
+  read -r -a args <<< "$cmdline"
+
+  # First non-option word is the docker subcommand.
+  for ((i = 1; i < ${#args[@]}; i++)); do
+    a=${args[i]}
+    case "$a" in
+      -*) continue ;;
+      *) sub=$a; i=$((i + 1)); break ;;
+    esac
+  done
+
+  [ "$sub" = "compose" ] && via_compose=1
+
+  # `docker compose exec` / `docker container exec` carry a second subcommand.
+  if [ "$sub" = "compose" ] || [ "$sub" = "container" ]; then
+    for ((; i < ${#args[@]}; i++)); do
+      a=${args[i]}
+      case "$a" in
+        -*) continue ;;
+        *) sub=$a; i=$((i + 1)); break ;;
+      esac
+    done
+  fi
+
+  case "$sub" in
+    exec|run|attach) ;;
+    *) return 1 ;;
+  esac
+
+  # Scan the options: only an interactive, attached session owns the terminal.
+  for ((; i < ${#args[@]}; i++)); do
+    a=${args[i]}
+    case "$a" in
+      --interactive|--tty) interactive=1 ;;
+      -T|--no-TTY|--detach|-d) detached=1 ;;
+      -e|-u|-w|--env|--user|--workdir|--env-file|--detach-keys)
+        # Option with a separate value: skip it.
+        i=$((i + 1))
+        ;;
+      --*) ;;
+      -*)
+        case "${a#-}" in
+          *[it]*) interactive=1 ;;
+          *d*) detached=1 ;;
+        esac
+        ;;
+      *) break ;;
+    esac
+  done
+
+  # `docker compose exec|run` allocates a TTY by default unless told otherwise.
+  if [ "$via_compose" -eq 1 ] && [ "$detached" -eq 0 ]; then
+    interactive=1
+  fi
+  [ "$sub" = "attach" ] && interactive=1
+
+  [ "$interactive" -eq 1 ] && [ "$detached" -eq 0 ]
+}
+
+case "$lower_comm" in
+  docker|docker.exe|docker-compose)
+    if docker_interactive_into_container; then
+      echo container
+      exit 0
+    fi
+    ;;
+esac
+
 # Hermes is usually a shebang/Python entry point: only look at the command
 # line when the foreground job is an interpreter/launcher, so `vim hermes` or
 # `cat hermes.png` is not mistaken for Hermes.

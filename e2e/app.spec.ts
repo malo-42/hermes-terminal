@@ -274,7 +274,7 @@ test("container: none running, one, several, Docker error and cancellation", asy
   const items = modal.locator(".modal-list-item");
   await expect(items).toHaveText(["hermes-a", "hermes-b"]);
   await items.nth(1).click();
-  await expectTitles(page, ["Container · hermes-b"]);
+  await expectTitles(page, ["Hermes Container"]);
   await expect(page.locator(".terminal-pane.active .terminal-loading")).toBeHidden();
   let state = await getState(page);
   expect(state.created.at(-1)).toMatchObject({ kind: "container", container: "hermes-b" });
@@ -282,7 +282,7 @@ test("container: none running, one, several, Docker error and cancellation", asy
   // A single container starts directly, without a picker.
   await patchState(page, { containers: ["hermes-web-1"] });
   await ctrlShift(page, "Digit3", "3");
-  await expectTitles(page, ["Container · hermes-b", "Container · hermes-web-1"]);
+  await expectTitles(page, ["Hermes Container", "Hermes Container"]);
   await expect(page.locator("#modal-root")).not.toHaveClass(/open/);
   await expect(page.locator(".terminal-pane.active .terminal-loading")).toBeHidden();
   state = await getState(page);
@@ -563,6 +563,17 @@ test("tab title and logo follow the foreground program, Bash <-> Hermes", async 
   await expectTitles(page, ["Hermes"]);
   await expect(logo).toHaveCount(1);
   await expect(logo).toHaveAttribute("src", /logo-hermes/);
+  await patchState(page, { foregroundBySession: { [id]: "bash" } });
+  await expectTitles(page, ["Bash"]);
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-bash/);
+
+  // `docker exec -it` from Bash (e.g. a `cd-hermes` alias) turns the tab into
+  // Hermes Container with the container logo, and back to Bash on exit.
+  await patchState(page, { foregroundBySession: { [id]: "container" } });
+  await expectTitles(page, ["Hermes Container"]);
+  await expect(logo).toHaveCount(1);
+  await expect(logo).toHaveAttribute("src", /logo-container/);
   await patchState(page, { foregroundBySession: { [id]: "bash" } });
   await expectTitles(page, ["Bash"]);
   await expect(logo).toHaveCount(1);

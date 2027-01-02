@@ -1,5 +1,8 @@
 export type SessionKind = "hermes" | "bash" | "container";
 
+/** Foreground state reported by the backend for a WSL session. */
+export type SessionActivity = "hermes" | "bash" | "container";
+
 export interface CreateSessionRequest {
   id: string;
   kind: SessionKind;

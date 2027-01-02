@@ -2,11 +2,10 @@ import type { SessionKind } from "../types";
 
 export const MAX_TAB_TITLE_LENGTH = 48;
 
-export function defaultTabTitle(kind: SessionKind, container?: string | null): string {
+export function defaultTabTitle(kind: SessionKind): string {
   if (kind === "hermes") return "Hermes";
   if (kind === "bash") return "Bash";
-  const name = (container ?? "").trim();
-  return name ? `Container · ${name}` : "Container";
+  return "Hermes Container";
 }
 
 /** Trims, limits and falls back to the previous title when the input is empty. */

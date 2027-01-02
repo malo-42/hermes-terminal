@@ -12,6 +12,7 @@ import { defaultTabTitle, MAX_TAB_TITLE_LENGTH, sanitizeTabTitle } from "./lib/t
 import { wheelLines } from "./lib/wheelScroll";
 import hermesLogoUrl from "./assets/logo-hermes.png";
 import bashLogoUrl from "./assets/logo-bash.png";
+import containerLogoUrl from "./assets/logo-container.png";
 
 interface Tab {
   id: string;
@@ -82,10 +83,12 @@ function isSessionKind(value: string | undefined): value is SessionKind {
   return value === "hermes" || value === "bash" || value === "container";
 }
 
-/** Logos are bundled with the app: Hermes mascot for Hermes, app icon for Bash. */
+/** Logos are bundled with the app: Hermes mascot for Hermes, app icon for Bash,
+ *  container logo for a shell inside a container. */
 function logoForActivity(activity: SessionKind): string | null {
   if (activity === "hermes") return hermesLogoUrl;
   if (activity === "bash") return bashLogoUrl;
+  if (activity === "container") return containerLogoUrl;
   return null;
 }
 
@@ -350,7 +353,7 @@ function closeTabNow(tab: Tab): void {
 
 function openTab(kind: SessionKind, container: string | null = null): void {
   const id = makeId();
-  const title = defaultTabTitle(kind, container);
+  const title = defaultTabTitle(kind);
   const tab = createTab(id, kind, container, title);
 
   stage.append(tab.pane);
@@ -442,7 +445,7 @@ function commitRename(id: string, value: string): void {
   if (tab) {
     if (value.trim().length === 0) {
       tab.customTitle = false;
-      tab.title = defaultTabTitle(tab.activity, tab.container);
+      tab.title = defaultTabTitle(tab.activity);
     } else {
       tab.customTitle = true;
       tab.title = sanitizeTabTitle(value, tab.title);
@@ -522,7 +525,7 @@ function renderTabs(): void {
     tabEl.dataset.tabId = tab.id;
     tabEl.setAttribute("role", "tab");
     tabEl.setAttribute("aria-selected", String(isActive));
-    tabEl.title = tab.title;
+    tabEl.title = tab.container ? `${tab.title} · ${tab.container}` : tab.title;
     tabEl.draggable = renamingId !== tab.id;
 
     if (renamingId === tab.id) {
@@ -956,7 +959,7 @@ function requestCloseTab(id: string): void {
 /* Foreground activity (Bash <-> Hermes) and brand logo                       */
 /* -------------------------------------------------------------------------- */
 
-function applyActivity(tab: Tab, activity: "hermes" | "bash"): void {
+function applyActivity(tab: Tab, activity: "hermes" | "bash" | "container"): void {
   if (tab.disposed || tab.kind === "container" || !tabs.includes(tab)) return;
   if (tab.activity === activity) return;
 
@@ -974,7 +977,7 @@ function applyActivity(tab: Tab, activity: "hermes" | "bash"): void {
 
   tab.activity = activity;
   if (!tab.customTitle) {
-    tab.title = defaultTabTitle(activity, tab.container);
+    tab.title = defaultTabTitle(activity);
   }
   if (renamingId === null) renderTabs();
 }
@@ -990,7 +993,7 @@ async function pollActivities(): Promise<void> {
       targets.map(async (tab) => {
         try {
           const activity = await backend.getSessionActivity(tab.id);
-          if (activity === "hermes" || activity === "bash") {
+          if (activity === "hermes" || activity === "bash" || activity === "container") {
             applyActivity(tab, activity);
           }
         } catch {

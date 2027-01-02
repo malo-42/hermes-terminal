@@ -347,8 +347,9 @@ impl SessionManager {
         }
     }
 
-    /// Foreground job of a WSL session, as "hermes", "bash", or None when the
-    /// job is something else / unknown. Container tabs keep their fixed title.
+    /// Foreground job of a WSL session, as "hermes", "bash", "container"
+    /// (interactive `docker exec` into a container) or None when the job is
+    /// something else / unknown. Container tabs keep their fixed title.
     pub fn session_activity(&self, id: &str) -> Result<Option<String>, String> {
         let Some(session) = self.session(id) else {
             return Ok(None);
@@ -374,6 +375,7 @@ impl SessionManager {
         match output.stdout.trim() {
             "hermes" => Ok(Some("hermes".to_string())),
             "bash" => Ok(Some("bash".to_string())),
+            "container" => Ok(Some("container".to_string())),
             _ => Ok(None),
         }
     }

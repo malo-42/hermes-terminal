@@ -5,8 +5,7 @@ describe("defaultTabTitle", () => {
   it("names the three session types", () => {
     expect(defaultTabTitle("hermes")).toBe("Hermes");
     expect(defaultTabTitle("bash")).toBe("Bash");
-    expect(defaultTabTitle("container", "hermes-web-1")).toBe("Container · hermes-web-1");
-    expect(defaultTabTitle("container", null)).toBe("Container");
+    expect(defaultTabTitle("container")).toBe("Hermes Container");
   });
 });
 
